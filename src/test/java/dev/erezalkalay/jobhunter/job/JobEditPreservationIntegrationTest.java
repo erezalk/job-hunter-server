@@ -83,7 +83,10 @@ class JobEditPreservationIntegrationTest extends IntegrationTestBase {
 
     static Stream<Arguments> edits() {
         return Stream.of(
-                Arguments.of("location only", Map.of("location", "Haifa"), Set.of("location")),
+                Arguments.of("city only", Map.of("city", "Haifa"), Set.of("city")),
+                Arguments.of("country only", Map.of("country", "Germany"), Set.of("country")),
+                Arguments.of("country cleared, city kept", Map.of("country", ""), Set.of("country")),
+                Arguments.of("city cleared, country kept", Map.of("city", ""), Set.of("city")),
                 Arguments.of("salary, currency, work model and URL",
                         Map.of("salaryMin", 200, "salaryMax", 250, "currency", "USD", "workModel", "REMOTE",
                                 "url", "https://jobs.example.com/rich-v2"),
@@ -96,10 +99,12 @@ class JobEditPreservationIntegrationTest extends IntegrationTestBase {
                 Arguments.of("salary cleared", Map.of("salaryMin", "", "salaryMax", ""),
                         Set.of("salary_min", "salary_max")),
                 Arguments.of("every editable field at once",
-                        Map.of("title", "All Changed", "companyName", "%s All", "location", "Eilat",
-                                "workModel", "ONSITE", "url", "https://jobs.example.com/all", "salaryMin", 1,
-                                "salaryMax", 2, "currency", "EUR", "description", "All new.", "source", "Friend"),
-                        Set.of("title", "title_key", "company_id", "company_key", "location", "work_model", "url",
+                        Map.ofEntries(Map.entry("title", "All Changed"), Map.entry("companyName", "%s All"),
+                                Map.entry("country", "Spain"), Map.entry("city", "Madrid"), Map.entry("workModel", "ONSITE"),
+                                Map.entry("url", "https://jobs.example.com/all"), Map.entry("salaryMin", 1),
+                                Map.entry("salaryMax", 2), Map.entry("currency", "EUR"), Map.entry("description", "All new."),
+                                Map.entry("source", "Friend")),
+                        Set.of("title", "title_key", "company_id", "company_key", "country", "city", "work_model", "url",
                                 "normalized_url", "salary_min", "salary_max", "currency", "description", "source")));
     }
 
@@ -168,7 +173,7 @@ class JobEditPreservationIntegrationTest extends IntegrationTestBase {
         Ticket ticket = richTicket();
         Map<String, Object> before = snapshot(ticket, Set.of());
         Map<String, Object> jobRowBefore = jobRow(ticket);
-        String body = editBody(ticket, Map.of("location", "Hijacked"));
+        String body = editBody(ticket, Map.of("country", "Hijacked", "city", "Hijacked"));
 
         assertThat(other.patchJson("/api/jobs/" + ticket.jobId(), body).statusCode()).isEqualTo(404);
 
@@ -198,7 +203,7 @@ class JobEditPreservationIntegrationTest extends IntegrationTestBase {
     // A ticket with every kind of data a user can attach to it.
     private Ticket richTicket() throws Exception {
         HttpResponse<String> created = client.postJson("/api/board/jobs", """
-                {"title":"Rich Role","companyName":"%s","location":"Tel Aviv","workModel":"HYBRID",
+                {"title":"Rich Role","companyName":"%s","country":"Israel","city":"Tel Aviv","workModel":"HYBRID",
                  "url":"https://jobs.example.com/rich","salaryMin":100,"salaryMax":150,"currency":"ILS",
                  "description":"Senior Java engineer, Spring Boot, Kubernetes."}""".formatted(company));
         assertThat(created.statusCode()).isEqualTo(201);
@@ -236,7 +241,7 @@ class JobEditPreservationIntegrationTest extends IntegrationTestBase {
     // The other user has a ticket (with a match, notes and star) at a company of the very same name.
     private void otherUsersTicket() throws Exception {
         HttpResponse<String> created = other.postJson("/api/board/jobs", "{\"title\":\"Rich Role\",\"companyName\":\""
-                + company + "\",\"location\":\"Tel Aviv\",\"description\":\"Their description\"}");
+                + company + "\",\"country\":\"Israel\",\"city\":\"Tel Aviv\",\"description\":\"Their description\"}");
         assertThat(created.statusCode()).isEqualTo(201);
         long jobId = ((Number) JsonPath.read(created.body(), "$.jobId")).longValue();
         long applicationId = ((Number) JsonPath.read(created.body(), "$.id")).longValue();
@@ -317,7 +322,7 @@ class JobEditPreservationIntegrationTest extends IntegrationTestBase {
     private String editBody(Ticket ticket, Map<String, Object> changes) throws Exception {
         String job = client.get("/api/jobs/" + ticket.jobId()).body();
         Map<String, Object> body = new LinkedHashMap<>();
-        for (String field : List.of("title", "companyName", "location", "workModel", "url", "currency",
+        for (String field : List.of("title", "companyName", "country", "city", "workModel", "url", "currency",
                 "description", "source")) {
             Object value = JsonPath.read(job, "$." + field);
             body.put(field, value == null ? "" : value);

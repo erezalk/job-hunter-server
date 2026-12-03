@@ -76,7 +76,8 @@ class LowMatchIntegrationTest extends IntegrationTestBase {
         assertThat((Boolean) JsonPath.read(jobBody.body(), "$.descriptionDiscarded")).isTrue();
         assertThat(JsonPath.<String>read(jobBody.body(), "$.title")).isEqualTo(job.title());
         assertThat(JsonPath.<String>read(jobBody.body(), "$.companyName")).isEqualTo("Low Match Co");
-        assertThat(JsonPath.<String>read(jobBody.body(), "$.location")).isEqualTo("Remote");
+        assertThat(JsonPath.<String>read(jobBody.body(), "$.country")).isEqualTo("Germany");
+        assertThat(JsonPath.<String>read(jobBody.body(), "$.city")).isEqualTo("Berlin");
 
         HttpResponse<String> match = client.get("/api/jobs/" + job.jobId() + "/match");
         assertThat((Integer) JsonPath.read(match.body(), "$.fitScore")).isEqualTo(55);
@@ -304,7 +305,7 @@ class LowMatchIntegrationTest extends IntegrationTestBase {
     }
 
     private static String jobJson(String title, String description) {
-        return "{\"title\":\"" + title + "\",\"companyName\":\"Low Match Co\",\"location\":\"Remote\","
+        return "{\"title\":\"" + title + "\",\"companyName\":\"Low Match Co\",\"country\":\"Germany\",\"city\":\"Berlin\","
                 + "\"workModel\":\"REMOTE\"" + (description != null ? ",\"description\":\"" + description + "\"" : "") + "}";
     }
 

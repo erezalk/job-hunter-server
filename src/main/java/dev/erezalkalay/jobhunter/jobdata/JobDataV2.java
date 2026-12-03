@@ -1,5 +1,6 @@
 package dev.erezalkalay.jobhunter.jobdata;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.erezalkalay.jobhunter.application.Application;
 import dev.erezalkalay.jobhunter.job.Job;
 import jakarta.validation.Valid;
@@ -16,15 +17,20 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Job/Board data export, format version 1: a logical, self-contained tree of
+ * Job/Board data export, format version 2: a logical, self-contained tree of
  * one user's jobs. It deliberately contains no database ids and no user
  * identity — relationships are expressed by nesting (a job holds its
  * application, the application its stages and status history), and each job
  * carries a file-local {@code ref}. The same records are the export output
  * and the (strictly validated) import input. Size limits mirror the current
  * columns and request limits, so a valid file can always be restored.
+ *
+ * <p>Version 2 replaced version 1's single {@code location} of a job with the
+ * independent {@code country} and {@code city}. Version 1 files are still
+ * accepted (see {@link ExportedJob#location()}): their location becomes the
+ * city, as is, and country stays empty, exactly like the V6 database migration.
  */
-public record JobDataV1(
+public record JobDataV2(
         @NotNull String format,
         @NotNull Integer formatVersion,
         @NotNull Instant exportedAt,
@@ -32,7 +38,9 @@ public record JobDataV1(
 ) {
 
     public static final String FORMAT = "job-hunter-jobs";
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
+    /** The previous format version, still importable (see {@link ExportedJob#location()}). */
+    public static final int LEGACY_VERSION_1 = 1;
 
     static final int MAX_JOBS = 10_000;
     static final int MAX_STAGES = 500;
@@ -40,14 +48,24 @@ public record JobDataV1(
     static final int MAX_LIST_ITEMS = 500;
     static final int NOTES = Application.NOTES_MAX_LENGTH;
 
-    /** A job and the current user's tracking of it. {@code ref} is unique within the file only. */
+    /**
+     * A job and the current user's tracking of it. {@code ref} is unique within the file only.
+     *
+     * <p>{@code location} is input-only, for version 1 files (where it is the
+     * job's single location, restored as the city): it is never written (always
+     * null on export, and null values of it are omitted), and the import refuses
+     * it in a version 2 file, as it refuses {@code country}/{@code city} in a
+     * version 1 file.
+     */
     public record ExportedJob(
             @NotNull @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") String ref,
             @NotBlank @Size(max = 255) String title,
             @Valid ExportedCompany company,
             @Size(max = Job.DESCRIPTION_MAX_LENGTH) String description,
             @NotNull Boolean descriptionDiscarded,
-            @Size(max = 255) String location,
+            @Size(max = 255) String country,
+            @Size(max = 255) String city,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Size(max = 255) String location,
             @Size(max = 100) String workModel,
             @Size(max = 1000) String url,
             @PositiveOrZero Integer salaryMin,

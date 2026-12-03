@@ -394,7 +394,7 @@ class JobSourceAndImportedMatchIntegrationTest extends IntegrationTestBase {
         assertThat(before.statusCode()).isEqualTo(200);
 
         HttpResponse<String> edited = browser.patchJson("/api/jobs/" + id,
-                editBody("Kept Imported", "\"External AI\"", "\"location\":\"Berlin\""));
+                editBody("Kept Imported", "\"External AI\"", "\"city\":\"Berlin\""));
 
         assertThat(edited.statusCode()).isEqualTo(200);
         HttpResponse<String> after = match(id);

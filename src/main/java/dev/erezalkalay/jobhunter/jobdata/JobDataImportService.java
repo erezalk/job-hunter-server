@@ -14,11 +14,11 @@ import dev.erezalkalay.jobhunter.company.CompanyRepository;
 import dev.erezalkalay.jobhunter.job.Job;
 import dev.erezalkalay.jobhunter.job.JobRepository;
 import dev.erezalkalay.jobhunter.job.JobService;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedAiMatch;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedApplication;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedJob;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedStage;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedStatusChange;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedAiMatch;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedApplication;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedJob;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedStage;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedStatusChange;
 import dev.erezalkalay.jobhunter.jobmatch.JobMatch;
 import dev.erezalkalay.jobhunter.jobmatch.JobMatchRepository;
 import dev.erezalkalay.jobhunter.jobmatch.ai.ProviderId;
@@ -72,6 +72,7 @@ public class JobDataImportService {
     private static final Set<String> PROVIDERS = Stream.concat(
             Stream.of(ProviderId.values()).map(Enum::name), Stream.of(JobMatch.PROVIDER_EXTERNAL_AI))
             .collect(Collectors.toUnmodifiableSet());
+    private static final Set<Integer> SUPPORTED_VERSIONS = Set.of(JobDataV2.LEGACY_VERSION_1, JobDataV2.VERSION);
     private static final Pattern URL_SCHEME = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:");
 
     private final JobRepository jobRepository;
@@ -113,7 +114,7 @@ public class JobDataImportService {
     }
 
     @Transactional
-    public ImportSummary importForCurrentUser(JobDataV1 data) {
+    public ImportSummary importForCurrentUser(JobDataV2 data) {
         User user = userRepository.lockById(currentUserProvider.getCurrentUser().getId()).orElseThrow();
         Map<String, ApplicationStatus> statuses = statusRepository.findAll().stream()
                 .collect(Collectors.toMap(ApplicationStatus::getCode, status -> status));
@@ -124,17 +125,19 @@ public class JobDataImportService {
 
     // --- Validation (nothing is written until the whole file passed) ---
 
-    private void validate(JobDataV1 data, Set<String> statusCodes) {
-        if (!JobDataV1.FORMAT.equals(data.format())) {
-            throw new ImportValidationException(Map.of("format", "must be \"" + JobDataV1.FORMAT + "\""));
+    private void validate(JobDataV2 data, Set<String> statusCodes) {
+        if (!JobDataV2.FORMAT.equals(data.format())) {
+            throw new ImportValidationException(Map.of("format", "must be \"" + JobDataV2.FORMAT + "\""));
         }
-        if (!Integer.valueOf(JobDataV1.VERSION).equals(data.formatVersion())) {
+        if (!SUPPORTED_VERSIONS.contains(data.formatVersion())) {
             throw new ImportValidationException(Map.of("formatVersion",
-                    "unsupported version " + data.formatVersion() + " (supported: " + JobDataV1.VERSION + ")"));
+                    "unsupported version " + data.formatVersion() + " (supported: " + JobDataV2.LEGACY_VERSION_1 + ", "
+                            + JobDataV2.VERSION + ")"));
         }
+        boolean version1 = data.formatVersion() == JobDataV2.LEGACY_VERSION_1;
 
         Map<String, String> errors = new LinkedHashMap<>();
-        for (ConstraintViolation<JobDataV1> violation : validator.validate(data)) {
+        for (ConstraintViolation<JobDataV2> violation : validator.validate(data)) {
             errors.putIfAbsent(violation.getPropertyPath().toString().replace(".<list element>", ""), violation.getMessage());
         }
         if (data.jobs() != null) {
@@ -144,7 +147,7 @@ public class JobDataImportService {
             for (int i = 0; i < data.jobs().size(); i++) {
                 ExportedJob job = data.jobs().get(i);
                 if (job != null) {
-                    validateJob("jobs[" + i + "]", i, job, statusCodes, refs, identities, errors);
+                    validateJob("jobs[" + i + "]", i, job, version1, statusCodes, refs, identities, errors);
                     validateCompany("jobs[" + i + "]", i, data.jobs(), companies, errors);
                 }
             }
@@ -154,8 +157,19 @@ public class JobDataImportService {
         }
     }
 
-    private static void validateJob(String at, int index, ExportedJob job, Set<String> statusCodes, Set<String> refs,
-                                    Map<String, Integer> identities, Map<String, String> errors) {
+    private static void validateJob(String at, int index, ExportedJob job, boolean version1, Set<String> statusCodes,
+                                    Set<String> refs, Map<String, Integer> identities, Map<String, String> errors) {
+        // Each version carries only its own location fields (v1: location; v2: country and city).
+        if (version1) {
+            if (job.country() != null) {
+                errors.putIfAbsent(at + ".country", "is not part of format version 1 (use location)");
+            }
+            if (job.city() != null) {
+                errors.putIfAbsent(at + ".city", "is not part of format version 1 (use location)");
+            }
+        } else if (job.location() != null) {
+            errors.putIfAbsent(at + ".location", "is not part of format version 2 (use country and city)");
+        }
         if (job.ref() != null && !refs.add(job.ref())) {
             errors.putIfAbsent(at + ".ref", "duplicate ref \"" + job.ref() + "\"");
         }
@@ -213,7 +227,7 @@ public class JobDataImportService {
     // dropping some of it. (A real export always satisfies this.)
     private static void validateCompany(String at, int index, List<ExportedJob> jobs, Map<String, Integer> companies,
                                         Map<String, String> errors) {
-        JobDataV1.ExportedCompany company = jobs.get(index).company();
+        JobDataV2.ExportedCompany company = jobs.get(index).company();
         if (company == null || company.name() == null) {
             return;
         }
@@ -235,7 +249,7 @@ public class JobDataImportService {
 
     // --- Restore (one transaction) ---
 
-    private ImportSummary restore(JobDataV1 data, User user, Map<String, ApplicationStatus> statuses) {
+    private ImportSummary restore(JobDataV2 data, User user, Map<String, ApplicationStatus> statuses) {
         List<Object[]> jobTimes = new ArrayList<>();
         List<Object[]> applicationTimes = new ArrayList<>();
         List<Object[]> historyTimes = new ArrayList<>();
@@ -304,7 +318,10 @@ public class JobDataImportService {
         }
         job.setDescription(exported.description());
         job.setDescriptionDiscarded(exported.descriptionDiscarded());
-        job.setLocation(exported.location());
+        // A version 1 location is restored as the city, exactly as it is; country stays empty
+        // (validation guaranteed that each file carries only its own version's fields).
+        job.setCountry(exported.country());
+        job.setCity(exported.location() != null ? exported.location() : exported.city());
         job.setWorkModel(exported.workModel());
         job.setUrl(exported.url());
         job.setSalaryMin(exported.salaryMin());
@@ -321,7 +338,7 @@ public class JobDataImportService {
 
     // One new company of the importing user per normalized name (validation
     // guaranteed that all jobs naming it carry the same company data).
-    private Company companyFor(JobDataV1.ExportedCompany exported, User user, Map<String, Company> companies) {
+    private Company companyFor(JobDataV2.ExportedCompany exported, User user, Map<String, Company> companies) {
         String nameKey = JobService.normalizeKeyPart(exported.name());
         return companies.computeIfAbsent(nameKey, key -> {
             Company company = new Company(user, exported.name(), key);

@@ -22,7 +22,8 @@ public record IntegrationAddJobRequest(
         @NotBlank @Size(max = 255) String title,
         @Size(max = 255) String companyName,
         @Size(max = Job.DESCRIPTION_MAX_LENGTH) String description,
-        @Size(max = 255) String location,
+        @Size(max = 255) String country,
+        @Size(max = 255) String city,
         @Size(max = 100) String workModel,
         @Size(max = 1000) @Pattern(regexp = "^(https?://\\S+)?$", message = "Enter a valid http(s) URL") String url,
         @PositiveOrZero Integer salaryMin,
@@ -37,7 +38,7 @@ public record IntegrationAddJobRequest(
 ) {
 
     public JobRequest toJobRequest() {
-        return new JobRequest(title, companyName, description, location, workModel, url, salaryMin, salaryMax, currency, null);
+        return new JobRequest(title, companyName, description, country, city, workModel, url, salaryMin, salaryMax, currency, null);
     }
 
     /** Null when no evaluation was supplied; throws InvalidRequestException for inconsistent evaluation data. */

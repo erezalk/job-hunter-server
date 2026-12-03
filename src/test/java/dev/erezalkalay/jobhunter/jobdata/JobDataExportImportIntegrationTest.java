@@ -31,7 +31,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Job data export/import (format v1) over real HTTP against the isolated
+ * Job data export/import (format v2, and v1 import) over real HTTP against the isolated
  * Testcontainers database. Every test works with its own freshly created user
  * and uniquely named jobs, so each starts from an empty Board.
  */
@@ -124,12 +124,12 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
     @Test
     void theExportFormatCoversEveryPersistedJobAndBoardColumn() {
         // Fails when a column is added to a job/Board table without deciding how
-        // the export treats it (see JobDataV1 and PROJECT_STATUS.md).
+        // the export treats it (see JobDataV2 and PROJECT_STATUS.md).
         Map<String, Set<String>> classified = new LinkedHashMap<>();
         // Owner columns (user_id) are never exported: the importing session user becomes the owner.
         classified.put("jobs", Set.of(
                 // exported
-                "title", "description", "description_discarded", "location", "work_model", "url", "salary_min", "salary_max",
+                "title", "description", "description_discarded", "country", "city", "work_model", "url", "salary_min", "salary_max",
                 "currency", "source", "external_id", "discovered_at", "created_at", "updated_at",
                 // expressed by nesting (job.company)
                 "company_id",
@@ -170,7 +170,7 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void anEmptyBoardExportsAnEmptyVersionOneFileAsAJsonAttachment() throws Exception {
+    void anEmptyBoardExportsAnEmptyVersionTwoFileAsAJsonAttachment() throws Exception {
         HttpResponse<String> response = client.get(EXPORT);
 
         assertThat(response.statusCode()).isEqualTo(200);
@@ -178,7 +178,7 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
         assertThat(response.headers().firstValue("Content-Disposition")).hasValueSatisfying(disposition ->
                 assertThat(disposition).matches("attachment; filename=\"job-hunter-export-\\d{4}-\\d{2}-\\d{2}\\.json\""));
         assertThat(JsonPath.<String>read(response.body(), "$.format")).isEqualTo("job-hunter-jobs");
-        assertThat((Integer) JsonPath.read(response.body(), "$.formatVersion")).isEqualTo(1);
+        assertThat((Integer) JsonPath.read(response.body(), "$.formatVersion")).isEqualTo(2);
         assertThat(JsonPath.<String>read(response.body(), "$.exportedAt")).matches("\\d{4}-\\d{2}-\\d{2}T.*Z");
         assertThat(JsonPath.<List<Object>>read(response.body(), "$.jobs")).isEmpty();
     }
@@ -339,12 +339,55 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void aVersionOneFileStillImportsWithItsLocationRestoredAsTheCityExactlyAsItIs() throws Exception {
+        String title = "Legacy Role " + run;
+        ObjectNode withLocation = versionOneJob(job("a", title), "  Berlin,  Germany ");
+        ObjectNode withoutLocation = versionOneJob(job("b", "Legacy No Place " + run), null);
+        ObjectNode file = (ObjectNode) JSON.readTree(validFile(withLocation, withoutLocation));
+        file.put("formatVersion", 1);
+
+        HttpResponse<String> response = client.postJson(IMPORT, file.toString());
+
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+        String export = exportBody(client);
+        assertThat((Integer) JsonPath.read(export, "$.formatVersion")).isEqualTo(2);
+        String legacy = "$.jobs[?(@.title == '" + title + "')]";
+        assertThat(JsonPath.<List<String>>read(export, legacy + ".city")).containsExactly("  Berlin,  Germany ");
+        assertThat(JsonPath.<List<Object>>read(export, legacy + ".country")).containsExactly((Object) null);
+        String empty = "$.jobs[?(@.title == 'Legacy No Place " + run + "')]";
+        assertThat(JsonPath.<List<Object>>read(export, empty + ".city")).containsExactly((Object) null);
+        assertThat(JsonPath.<List<Object>>read(export, empty + ".country")).containsExactly((Object) null);
+        assertThat(testData.strings("SELECT coalesce(j.country, '<null>') || '|' || j.city FROM jobs j JOIN users u ON u.id = j.user_id "
+                + "WHERE u.email = ? AND j.city IS NOT NULL", email)).containsExactly("<null>|  Berlin,  Germany ");
+    }
+
+    @Test
+    void eachFormatVersionAcceptsOnlyItsOwnLocationFields() throws Exception {
+        // Version 1 has no country/city...
+        ObjectNode v1 = (ObjectNode) JSON.readTree(validFile(versionOneJob(job("a", "V1 Role " + run), "Berlin")));
+        v1.put("formatVersion", 1);
+        ((ObjectNode) v1.get("jobs").get(0)).put("city", "Munich").put("country", "Germany");
+        HttpResponse<String> v1Response = client.postJson(IMPORT, v1.toString());
+        assertRejected(v1Response, 400);
+        assertThat(JsonPath.<List<String>>read(v1Response.body(), "$.fieldErrors[*].field"))
+                .containsExactlyInAnyOrder("jobs[0].country", "jobs[0].city");
+
+        // ...and version 2 has no location.
+        ObjectNode v2Job = job("b", "V2 Role " + run);
+        v2Job.put("location", "Berlin");
+        HttpResponse<String> v2Response = client.postJson(IMPORT, validFile(v2Job));
+        assertRejected(v2Response, 400);
+        assertThat(JsonPath.<List<String>>read(v2Response.body(), "$.fieldErrors[*].field")).containsExactly("jobs[0].location");
+        assertNothingImported();
+    }
+
+    @Test
     void unsupportedFormatOrVersionIsRejected() throws Exception {
-        ObjectNode v2 = (ObjectNode) JSON.readTree(validFile(job("a", "Version Role " + run)));
-        v2.put("formatVersion", 2);
-        HttpResponse<String> response = client.postJson(IMPORT, v2.toString());
+        ObjectNode v3 = (ObjectNode) JSON.readTree(validFile(job("a", "Version Role " + run)));
+        v3.put("formatVersion", 3);
+        HttpResponse<String> response = client.postJson(IMPORT, v3.toString());
         assertRejected(response, 400);
-        assertThat(JsonPath.<String>read(response.body(), "$.fieldErrors[0].message")).contains("unsupported version 2");
+        assertThat(JsonPath.<String>read(response.body(), "$.fieldErrors[0].message")).contains("unsupported version 3 (supported: 1, 2)");
 
         ObjectNode otherFormat = (ObjectNode) JSON.readTree(validFile(job("a", "Format Role " + run)));
         otherFormat.put("format", "something-else");
@@ -519,7 +562,7 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
         long backend = addJob(client, "Backend Engineer " + run, company, "Build Java services.");
         long backendApp = applicationOf(backend);
         assertThat(client.patchJson("/api/jobs/" + backend, "{\"title\":\"Backend Engineer " + run + "\",\"companyName\":\""
-                + company + "\",\"description\":\"Build Java services.\",\"location\":\"Tel Aviv\",\"workModel\":\"Hybrid\","
+                + company + "\",\"description\":\"Build Java services.\",\"country\":\"Israel\",\"city\":\"Tel Aviv\",\"workModel\":\"Hybrid\","
                 + "\"url\":\"https://jobs.example.com/backend?ref=1\",\"salaryMin\":30000,\"salaryMax\":42000,"
                 + "\"currency\":\"ILS\",\"source\":\"Recruiter referral\"}").statusCode()).isEqualTo(200);
         client.patchJson("/api/applications/" + backendApp + "/status", "{\"statusCode\":\"CV_SENT\",\"notes\":\"sent tailored CV\"}");
@@ -553,7 +596,7 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
                         URI.create("http://localhost:" + port + "/api/integrations/jobs"))
                 .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"title\":\"Platform Engineer " + run + "\",\"companyName\":\"Mcp Co " + run
-                        + "\",\"location\":\"Remote\",\"fitScore\":92,\"matchingSkills\":[\"Kubernetes\"],\"missingSkills\":[],"
+                        + "\",\"country\":\"Germany\",\"fitScore\":92,\"matchingSkills\":[\"Kubernetes\"],\"missingSkills\":[],"
                         + "\"concerns\":[\"On-call\"],\"evaluationModel\":\"Claude Opus 5.5\"}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertThat(mcp.statusCode()).isEqualTo(201);
@@ -581,7 +624,9 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
         assertThat(JsonPath.<List<String>>read(export, backend + ".company.website")).containsExactly("https://rich.example.com");
         assertThat(JsonPath.<List<String>>read(export, backend + ".company.notes")).containsExactly("Company notes");
         assertThat(JsonPath.<List<String>>read(export, backend + ".url")).containsExactly("https://jobs.example.com/backend?ref=1");
-        assertThat(JsonPath.<List<String>>read(export, backend + ".location")).containsExactly("Tel Aviv");
+        assertThat(JsonPath.<List<String>>read(export, backend + ".country")).containsExactly("Israel");
+        assertThat(JsonPath.<List<String>>read(export, backend + ".city")).containsExactly("Tel Aviv");
+        assertThat(export).as("version 2 never writes the version 1 location").doesNotContain("\"location\"");
         assertThat(JsonPath.<List<String>>read(export, backend + ".workModel")).containsExactly("Hybrid");
         assertThat(JsonPath.<List<Integer>>read(export, backend + ".salaryMin")).containsExactly(30000);
         assertThat(JsonPath.<List<Integer>>read(export, backend + ".salaryMax")).containsExactly(42000);
@@ -620,6 +665,8 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
                 .anySatisfy(note -> assertThat(note).startsWith("Automatic: low AI match"));
 
         String mcp = "$.jobs[?(@.title == 'Platform Engineer " + run + "')]";
+        assertThat(JsonPath.<List<String>>read(export, mcp + ".country")).containsExactly("Germany");
+        assertThat(JsonPath.<List<Object>>read(export, mcp + ".city")).containsExactly((Object) null);
         assertThat(JsonPath.<List<String>>read(export, mcp + ".source")).containsExactly("External AI");
         assertThat(JsonPath.<List<String>>read(export, mcp + ".aiMatch.provider")).containsExactly("EXTERNAL_AI");
         assertThat(JsonPath.<List<String>>read(export, mcp + ".aiMatch.model")).containsExactly("Claude Opus 5.5");
@@ -725,7 +772,7 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
     private static ObjectNode job(String ref, String title) {
         ObjectNode job = JSON.createObjectNode();
         job.put("ref", ref).put("title", title).putNull("company").putNull("description").put("descriptionDiscarded", false)
-                .putNull("location").putNull("workModel").putNull("url").putNull("salaryMin").putNull("salaryMax")
+                .putNull("country").putNull("city").putNull("workModel").putNull("url").putNull("salaryMin").putNull("salaryMax")
                 .putNull("currency").put("source", "Manual").putNull("externalId")
                 .put("discoveredAt", "2025-01-10T08:00:00Z").put("createdAt", "2025-01-10T08:00:00Z")
                 .put("updatedAt", "2025-01-12T08:00:00Z");
@@ -736,6 +783,18 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
                 .put("status", "NEW").put("enteredAt", "2025-01-15T10:00:00Z").put("notes", "Application created");
         application.putArray("stages");
         job.putNull("aiMatch");
+        return job;
+    }
+
+    /** The same job as a version 1 entry: a single location (null = none) instead of country and city. */
+    private static ObjectNode versionOneJob(ObjectNode job, String location) {
+        job.remove("country");
+        job.remove("city");
+        if (location == null) {
+            job.putNull("location");
+        } else {
+            job.put("location", location);
+        }
         return job;
     }
 
@@ -756,7 +815,7 @@ class JobDataExportImportIntegrationTest extends IntegrationTestBase {
 
     private static String validFile(ObjectNode... jobs) {
         ObjectNode file = JSON.createObjectNode();
-        file.put("format", "job-hunter-jobs").put("formatVersion", 1).put("exportedAt", "2025-06-01T00:00:00Z");
+        file.put("format", "job-hunter-jobs").put("formatVersion", 2).put("exportedAt", "2025-06-01T00:00:00Z");
         ArrayNode array = file.putArray("jobs");
         new ArrayList<>(List.of(jobs)).forEach(array::add);
         return file.toString();

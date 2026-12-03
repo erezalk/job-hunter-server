@@ -107,7 +107,7 @@ class MultiUserIsolationIntegrationTest extends IntegrationTestBase {
 
         // Every mutable job field, the company, status, star, notes, stages, order — then delete.
         assertThat(b.patchJson("/api/jobs/" + bJob, "{\"title\":\"B Renamed\",\"companyName\":\"Example GmbH\","
-                + "\"description\":\"B edited\",\"location\":\"Munich\",\"workModel\":\"Onsite\",\"url\":\"https://b.example.com/job\","
+                + "\"description\":\"B edited\",\"country\":\"Germany\",\"city\":\"Munich\",\"workModel\":\"Onsite\",\"url\":\"https://b.example.com/job\","
                 + "\"salaryMin\":1,\"salaryMax\":2,\"currency\":\"$\",\"source\":\"B source\"}").statusCode()).isEqualTo(200);
         assertThat(b.patchJson(app(bApplication) + "/status", "{\"statusCode\":\"OFFER\"}").statusCode()).isEqualTo(200);
         assertThat(b.patchJson(app(bApplication) + "/starred", "{\"starred\":true}").statusCode()).isEqualTo(200);
@@ -474,7 +474,7 @@ class MultiUserIsolationIntegrationTest extends IntegrationTestBase {
     private static ObjectNode minimalJob(String ref, String title) {
         ObjectNode job = JSON.createObjectNode();
         job.put("ref", ref).put("title", title).putNull("company").putNull("description").put("descriptionDiscarded", false)
-                .putNull("location").putNull("workModel").putNull("url").putNull("salaryMin").putNull("salaryMax")
+                .putNull("country").putNull("city").putNull("workModel").putNull("url").putNull("salaryMin").putNull("salaryMax")
                 .putNull("currency").putNull("source").putNull("externalId")
                 .put("discoveredAt", "2025-01-10T08:00:00Z").put("createdAt", "2025-01-10T08:00:00Z")
                 .put("updatedAt", "2025-01-12T08:00:00Z");
@@ -489,7 +489,7 @@ class MultiUserIsolationIntegrationTest extends IntegrationTestBase {
 
     private static String file(ObjectNode... jobs) {
         ObjectNode file = JSON.createObjectNode();
-        file.put("format", "job-hunter-jobs").put("formatVersion", 1).put("exportedAt", "2025-06-01T00:00:00Z");
+        file.put("format", "job-hunter-jobs").put("formatVersion", 2).put("exportedAt", "2025-06-01T00:00:00Z");
         var array = file.putArray("jobs");
         for (ObjectNode job : jobs) {
             array.add(job);

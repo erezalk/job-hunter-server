@@ -62,7 +62,11 @@ public class Job {
     @Column(name = "description_discarded", nullable = false)
     private boolean descriptionDiscarded;
 
-    private String location;
+    // Country and city are independent, optional free text (NULL = empty);
+    // neither takes part in deduplication.
+    private String country;
+
+    private String city;
 
     @Column(name = "work_model")
     private String workModel;
@@ -156,12 +160,20 @@ public class Job {
         this.descriptionDiscarded = descriptionDiscarded;
     }
 
-    public String getLocation() {
-        return location;
+    public String getCountry() {
+        return country;
     }
 
-    public void setLocation(String location) {
-        this.location = location;
+    public void setCountry(String country) {
+        this.country = country;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public void setCity(String city) {
+        this.city = city;
     }
 
     public String getWorkModel() {
