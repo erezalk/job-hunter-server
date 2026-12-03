@@ -54,7 +54,7 @@ class JobEditIntegrationTest extends IntegrationTestBase {
         String before = client.get("/api/jobs/" + job.jobId()).body();
 
         HttpResponse<String> response = client.patchJson("/api/jobs/" + job.jobId(), """
-                {"title":"  Fixed   Title ","companyName":"%s Renamed","location":"Berlin","workModel":"HYBRID",
+                {"title":"  Fixed   Title ","companyName":"%s Renamed","country":"Germany","city":"Berlin","workModel":"HYBRID",
                  "url":"https://jobs.example.com/42","salaryMin":50,"salaryMax":70,"currency":"EUR",
                  "description":"New description","source":"Referral","externalId":"x","id":999,
                  "discoveredAt":"2001-01-01T00:00:00Z","fitScore":99}
@@ -63,7 +63,8 @@ class JobEditIntegrationTest extends IntegrationTestBase {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JsonPath.<String>read(response.body(), "$.title")).isEqualTo("Fixed Title");
         assertThat(JsonPath.<String>read(response.body(), "$.companyName")).isEqualTo(company + " Renamed");
-        assertThat(JsonPath.<String>read(response.body(), "$.location")).isEqualTo("Berlin");
+        assertThat(JsonPath.<String>read(response.body(), "$.country")).isEqualTo("Germany");
+        assertThat(JsonPath.<String>read(response.body(), "$.city")).isEqualTo("Berlin");
         assertThat(JsonPath.<String>read(response.body(), "$.workModel")).isEqualTo("HYBRID");
         assertThat(JsonPath.<String>read(response.body(), "$.url")).isEqualTo("https://jobs.example.com/42");
         assertThat(JsonPath.<String>read(response.body(), "$.description")).isEqualTo("New description");
@@ -202,7 +203,7 @@ class JobEditIntegrationTest extends IntegrationTestBase {
         client.postJson("/api/jobs/" + job.jobId() + "/match/evaluate", "{}");
 
         HttpResponse<String> edit = client.patchJson("/api/jobs/" + job.jobId(), """
-                {"title":"Stable Role","companyName":"%s","location":"Remote","description":"%s","url":"https://jobs.example.com/9",
+                {"title":"Stable Role","companyName":"%s","country":"Germany","city":"Berlin","description":"%s","url":"https://jobs.example.com/9",
                  "salaryMin":10,"salaryMax":20,"currency":"USD"}""".formatted(company, DESCRIPTION));
 
         assertThat(edit.statusCode()).isEqualTo(200);
@@ -225,7 +226,7 @@ class JobEditIntegrationTest extends IntegrationTestBase {
 
         // A URL-only edit changes nothing about the discarded state or the stored score.
         client.patchJson("/api/jobs/" + job.jobId(), "{\"title\":\"Low Role\",\"companyName\":\"" + company
-                + "\",\"location\":\"Remote\",\"url\":\"https://jobs.example.com/low\"}");
+                + "\",\"country\":\"Germany\",\"city\":\"Berlin\",\"url\":\"https://jobs.example.com/low\"}");
         assertThat((Boolean) JsonPath.read(client.get("/api/jobs/" + job.jobId()).body(), "$.descriptionDiscarded"))
                 .isTrue();
         assertThat(client.get("/api/jobs/" + job.jobId() + "/match").statusCode()).isEqualTo(200);
@@ -251,28 +252,74 @@ class JobEditIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void boardIsTheOwnerScopedSourceOfLocationSuggestions() throws Exception {
+    void countryAndCityAreOptionalAndIndependentAndBlankIsStoredAsEmpty() throws Exception {
+        HttpResponse<String> created = client.postJson("/api/board/jobs", "{\"title\":\"Place Role\",\"companyName\":\""
+                + company + "\",\"country\":\"  \",\"city\":\" Berlin \"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        long jobId = ((Number) JsonPath.read(created.body(), "$.jobId")).longValue();
+        String job = client.get("/api/jobs/" + jobId).body();
+        assertThat(JsonPath.<Object>read(job, "$.country")).isNull();
+        assertThat(JsonPath.<String>read(job, "$.city")).isEqualTo("Berlin");
+        assertThat(job).as("no location field any more").doesNotContain("\"location\"");
+
+        // Only a country; the city is cleared.
+        HttpResponse<String> countryOnly = client.patchJson("/api/jobs/" + jobId, "{\"title\":\"Place Role\",\"companyName\":\""
+                + company + "\",\"country\":\"Germany\",\"city\":\"\"}");
+        assertThat(countryOnly.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<String>read(countryOnly.body(), "$.country")).isEqualTo("Germany");
+        assertThat(JsonPath.<Object>read(countryOnly.body(), "$.city")).isNull();
+
+        // Both cleared (omitted fields are empty too).
+        HttpResponse<String> neither = client.patchJson("/api/jobs/" + jobId, "{\"title\":\"Place Role\",\"companyName\":\""
+                + company + "\"}");
+        assertThat(neither.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<Object>read(neither.body(), "$.country")).isNull();
+        assertThat(JsonPath.<Object>read(neither.body(), "$.city")).isNull();
+        assertThat(testDataSupport.strings("SELECT coalesce(country, '<null>') || '|' || coalesce(city, '<null>') FROM jobs WHERE id = ?",
+                jobId)).containsExactly("<null>|<null>");
+    }
+
+    @Test
+    void countryOrCityLongerThan255CharactersIsAFieldError() throws Exception {
+        Tracked job = track("Long Place Role", DESCRIPTION);
+        String tooLong = "x".repeat(256);
+        for (String field : List.of("country", "city")) {
+            HttpResponse<String> response = client.patchJson("/api/jobs/" + job.jobId(), "{\"title\":\"Long Place Role\",\""
+                    + field + "\":\"" + tooLong + "\"}");
+            assertThat(response.statusCode()).as(field).isEqualTo(400);
+            assertThat(JsonPath.<List<String>>read(response.body(), "$.fieldErrors[*].field")).as(field).containsExactly(field);
+        }
+    }
+
+    @Test
+    void boardIsTheOwnerScopedSourceOfCountryAndCitySuggestions() throws Exception {
         testDataSupport.createUserIfMissing("job-edit-other@jobhunter.local", "other-password-123");
         TestApiClient other = new TestApiClient(port);
         assertThat(other.login("job-edit-other@jobhunter.local", "other-password-123").statusCode()).isEqualTo(200);
         String tag = "Loc" + System.nanoTime();
-        long archived = trackAt("Archived Role", tag + "-Archived");
-        trackAt("Low Role", tag + "-Low");
+        long archived = trackAt("Archived Role", tag + "-ArchivedCountry", tag + "-ArchivedCity");
+        trackAt("Low Role", tag + "-LowCountry", tag + "-LowCity");
         client.patchJson("/api/applications/" + archived + "/status", "{\"statusCode\":\"ARCHIVED\"}");
         HttpResponse<String> theirs = other.postJson("/api/board/jobs", "{\"title\":\"Their Role\",\"companyName\":\""
-                + company + " Other\",\"location\":\"" + tag + "-Theirs\"}");
+                + company + " Other\",\"country\":\"" + tag + "-TheirCountry\",\"city\":\"" + tag + "-TheirCity\"}");
         assertThat(theirs.statusCode()).isEqualTo(201);
 
-        List<String> mine = JsonPath.read(client.get("/api/board").body(), "$[*].location");
-        List<String> others = JsonPath.read(other.get("/api/board").body(), "$[*].location");
+        String mine = client.get("/api/board").body();
+        String others = other.get("/api/board").body();
 
-        assertThat(mine).contains(tag + "-Archived", tag + "-Low").doesNotContain(tag + "-Theirs");
-        assertThat(others).contains(tag + "-Theirs").doesNotContain(tag + "-Archived", tag + "-Low");
+        assertThat(JsonPath.<List<String>>read(mine, "$[*].country")).contains(tag + "-ArchivedCountry", tag + "-LowCountry")
+                .doesNotContain(tag + "-TheirCountry");
+        assertThat(JsonPath.<List<String>>read(mine, "$[*].city")).contains(tag + "-ArchivedCity", tag + "-LowCity")
+                .doesNotContain(tag + "-TheirCity");
+        assertThat(JsonPath.<List<String>>read(others, "$[*].country")).contains(tag + "-TheirCountry")
+                .doesNotContain(tag + "-ArchivedCountry", tag + "-LowCountry");
+        assertThat(JsonPath.<List<String>>read(others, "$[*].city")).contains(tag + "-TheirCity")
+                .doesNotContain(tag + "-ArchivedCity", tag + "-LowCity");
     }
 
-    private long trackAt(String title, String location) throws Exception {
+    private long trackAt(String title, String country, String city) throws Exception {
         HttpResponse<String> response = client.postJson("/api/board/jobs", "{\"title\":\"" + title + "\",\"companyName\":\""
-                + company + "\",\"location\":\"" + location + "\"}");
+                + company + "\",\"country\":\"" + country + "\",\"city\":\"" + city + "\"}");
         assertThat(response.statusCode()).isEqualTo(201);
         return ((Number) JsonPath.read(response.body(), "$.id")).longValue();
     }
@@ -285,7 +332,7 @@ class JobEditIntegrationTest extends IntegrationTestBase {
     }
 
     private String newJob(String title, String description) {
-        return "{\"title\":\"" + title + "\",\"companyName\":\"" + company + "\",\"location\":\"Remote\","
+        return "{\"title\":\"" + title + "\",\"companyName\":\"" + company + "\",\"country\":\"Germany\",\"city\":\"Berlin\","
                 + "\"description\":\"" + description + "\"}";
     }
 
@@ -294,7 +341,7 @@ class JobEditIntegrationTest extends IntegrationTestBase {
     }
 
     private static String body(String title, String companyName, String url, String description) {
-        return "{\"title\":\"" + title + "\",\"companyName\":\"" + companyName + "\",\"location\":\"Remote\","
+        return "{\"title\":\"" + title + "\",\"companyName\":\"" + companyName + "\",\"country\":\"Germany\",\"city\":\"Berlin\","
                 + "\"description\":\"" + description + "\"" + (url != null ? ",\"url\":\"" + url + "\"" : "") + "}";
     }
 

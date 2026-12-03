@@ -16,8 +16,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Export / import of the current user's job and Board data (format version 1,
- * see {@link JobDataV1}). Browser-session endpoints like every other
+ * Export / import of the current user's job and Board data (format version 2,
+ * see {@link JobDataV2}). Browser-session endpoints like every other
  * {@code /api/**} route (session + CSRF); the MCP bearer token cannot reach them.
  */
 @RestController
@@ -44,7 +44,7 @@ public class JobDataController {
     /** Downloads the export as a JSON attachment. */
     @GetMapping("/export")
     public ResponseEntity<byte[]> export() {
-        JobDataV1 data = exportService.exportForCurrentUser();
+        JobDataV2 data = exportService.exportForCurrentUser();
         String fileName = "job-hunter-export-" + LocalDate.ofInstant(data.exportedAt(), ZoneOffset.UTC) + ".json";
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_JSON)

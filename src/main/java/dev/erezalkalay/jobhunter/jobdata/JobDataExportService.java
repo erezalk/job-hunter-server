@@ -9,12 +9,12 @@ import dev.erezalkalay.jobhunter.application.ApplicationStatusHistoryRepository;
 import dev.erezalkalay.jobhunter.auth.CurrentUserProvider;
 import dev.erezalkalay.jobhunter.company.Company;
 import dev.erezalkalay.jobhunter.job.Job;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedAiMatch;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedApplication;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedCompany;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedJob;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedStage;
-import dev.erezalkalay.jobhunter.jobdata.JobDataV1.ExportedStatusChange;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedAiMatch;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedApplication;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedCompany;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedJob;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedStage;
+import dev.erezalkalay.jobhunter.jobdata.JobDataV2.ExportedStatusChange;
 import dev.erezalkalay.jobhunter.jobmatch.JobMatch;
 import dev.erezalkalay.jobhunter.jobmatch.JobMatchRepository;
 import java.time.Instant;
@@ -58,7 +58,7 @@ public class JobDataExportService {
         this.currentUserProvider = currentUserProvider;
     }
 
-    public JobDataV1 exportForCurrentUser() {
+    public JobDataV2 exportForCurrentUser() {
         Long userId = currentUserProvider.getCurrentUser().getId();
 
         List<Application> applications = applicationRepository.findAllByUserIdOrderByCreatedAtDesc(userId).stream()
@@ -82,7 +82,7 @@ public class JobDataExportService {
                     historyByApplication.getOrDefault(application.getId(), List.of()),
                     matchesByJob.get(job.getId())));
         }
-        return new JobDataV1(JobDataV1.FORMAT, JobDataV1.VERSION, Instant.now(), jobs);
+        return new JobDataV2(JobDataV2.FORMAT, JobDataV2.VERSION, Instant.now(), jobs);
     }
 
     private static ExportedJob toExportedJob(String ref, Job job, Application application, List<ApplicationStage> stages,
@@ -93,7 +93,9 @@ public class JobDataExportService {
                 toExportedCompany(job.getCompany()),
                 job.getDescription(),
                 job.isDescriptionDiscarded(),
-                job.getLocation(),
+                job.getCountry(),
+                job.getCity(),
+                null, // location: version 1 only, never exported
                 job.getWorkModel(),
                 job.getUrl(),
                 job.getSalaryMin(),

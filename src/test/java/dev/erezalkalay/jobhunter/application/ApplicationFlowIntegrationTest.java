@@ -40,7 +40,7 @@ class ApplicationFlowIntegrationTest extends IntegrationTestBase {
         login();
 
         String jobJson = """
-                {"title":"Backend Engineer","companyName":"Acme Corp","location":"Remote","workModel":"Remote","salaryMin":90000,"salaryMax":120000,"currency":"USD"}
+                {"title":"Backend Engineer","companyName":"Acme Corp","country":"USA","city":"New York","workModel":"Remote","salaryMin":90000,"salaryMax":120000,"currency":"USD"}
                 """;
         // A job is always created together with its Board ticket.
         HttpResponse<String> createApplication = client.postJson("/api/board/jobs", jobJson);

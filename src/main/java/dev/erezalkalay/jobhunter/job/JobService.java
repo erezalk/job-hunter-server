@@ -11,6 +11,8 @@ import dev.erezalkalay.jobhunter.user.User;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -51,7 +53,7 @@ public class JobService {
      * removed.
      *
      * The job's JobMatch is never touched here, whatever field changed (even
-     * title, company, location, work model or description): the stored AI
+     * title, company, country, city, work model or description): the stored AI
      * result stays exactly as it was until the user explicitly re-evaluates.
      * No AI call is made. Status, including LOW_MATCH, is never changed here.
      */
@@ -77,7 +79,8 @@ public class JobService {
         job.setCompany(StringUtils.hasText(request.companyName())
                 ? findOrCreateCompany(owner, collapseWhitespace(request.companyName()))
                 : null);
-        job.setLocation(blankToNull(request.location()));
+        job.setCountry(blankToNull(request.country()));
+        job.setCity(blankToNull(request.city()));
         job.setWorkModel(blankToNull(request.workModel()));
         job.setUrl(blankToNull(request.url()));
         job.setNormalizedUrl(normalizeUrl(request.url()));
@@ -110,9 +113,23 @@ public class JobService {
         return String.join("\u0000",
                 Objects.toString(job.getTitle(), ""),
                 job.getCompany() != null ? job.getCompany().getName() : "",
-                Objects.toString(job.getLocation(), ""),
+                locationText(job),
                 Objects.toString(job.getWorkModel(), ""),
                 Objects.toString(job.getDescription(), ""));
+    }
+
+    /**
+     * City and country as the one location line the AI evaluation sees
+     * ("Berlin, Germany", "Berlin", "Germany" or "" when both are empty).
+     * A job migrated from the former single location field (that value as
+     * city, no country) yields exactly its old location, so existing AI
+     * matches keep their fingerprint and the prompt is unchanged.
+     */
+    public static String locationText(Job job) {
+        return Stream.of(job.getCity(), job.getCountry())
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .collect(Collectors.joining(", "));
     }
 
     private static String blankToNull(String value) {
@@ -205,7 +222,9 @@ public class JobService {
 
     private void applyRequest(Job job, JobRequest request) {
         job.setDescription(request.description());
-        job.setLocation(request.location());
+        // Blank is stored as NULL (empty), the same as an edit stores it.
+        job.setCountry(blankToNull(request.country()));
+        job.setCity(blankToNull(request.city()));
         job.setWorkModel(request.workModel());
         job.setUrl(request.url());
         job.setSalaryMin(request.salaryMin());

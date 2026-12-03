@@ -445,7 +445,7 @@ class McpIntegrationTokenIntegrationTest extends IntegrationTestBase {
         String token = create(browser).token();
 
         HttpResponse<String> added = addJob(token, """
-                {"title":"Backend Engineer","companyName":"%s","location":"Remote","workModel":"Remote",
+                {"title":"Backend Engineer","companyName":"%s","country":"Germany","city":"Berlin","workModel":"Remote",
                  "url":"https://example.com/jobs/1","salaryMin":100,"salaryMax":200,"currency":"USD",
                  "description":"Build things"}""".formatted(company));
 

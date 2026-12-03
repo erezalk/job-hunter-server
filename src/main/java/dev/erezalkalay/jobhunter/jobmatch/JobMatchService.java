@@ -192,7 +192,7 @@ public class JobMatchService {
                 inputs.cv().getExtractedText(),
                 job.getTitle(),
                 job.getCompany() != null ? job.getCompany().getName() : null,
-                job.getLocation(),
+                JobService.locationText(job),
                 job.getWorkModel(),
                 job.getDescription()
         );
