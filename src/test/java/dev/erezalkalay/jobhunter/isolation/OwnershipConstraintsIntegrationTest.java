@@ -119,12 +119,13 @@ class OwnershipConstraintsIntegrationTest extends IntegrationTestBase {
         testData.createJobMatch(jobB, 71);
         a.postJson("/api/settings/integrations/tokens", "{}");
         a.postJson("/api/settings/excluded-companies", "{\"name\":\"Excluded Co\"}");
+        a.putJson("/api/application-statuses/labels", "{\"labels\":{\"CV_SENT\":\"Applied\"}}");
         int othersBefore = othersRowCount();
 
         testData.update("DELETE FROM users WHERE id = ?", userA);
 
         for (String table : new String[] {"jobs", "companies", "applications", "job_matches", "cvs", "settings", "integration_tokens",
-                "excluded_companies"}) {
+                "excluded_companies", "user_status_labels"}) {
             assertThat(testData.count("SELECT count(*) FROM " + table + " WHERE user_id = ?", userA)).as(table).isZero();
         }
         assertThat(testData.count("SELECT count(*) FROM application_stages s JOIN applications a ON a.id = s.application_id "

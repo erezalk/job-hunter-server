@@ -249,7 +249,7 @@ class DatabaseSchemaIntegrationTest extends IntegrationTestBase {
     void everyTableWithAnOwnerRequiresOneAndIsDeletedWithIt() throws Exception {
         String url = POSTGRES.getJdbcUrl();
         List<String> ownedTables = List.of("applications", "companies", "cvs", "excluded_companies", "integration_tokens", "job_matches", "jobs",
-                "search_prompts", "settings");
+                "search_prompts", "settings", "user_status_labels");
 
         assertThat(query(url, """
                 SELECT table_name || ' ' || is_nullable FROM information_schema.columns
