@@ -393,7 +393,7 @@ class JobMatchIntegrationTest extends IntegrationTestBase {
     private long createJob(String title) throws Exception {
         String jobJson = "{\"title\":\"" + title + "\",\"companyName\":\"Match Test Co\","
                 + "\"description\":\"Build backend services with Java and Spring Boot.\","
-                + "\"location\":\"Remote\",\"workModel\":\"REMOTE\"}";
+                + "\"country\":\"Germany\",\"city\":\"Berlin\",\"workModel\":\"REMOTE\"}";
         // Tracked via the Board: only a job the user has an Application for can be evaluated.
         HttpResponse<String> createJob = client.postJson("/api/board/jobs", jobJson);
         assertThat(createJob.statusCode()).isEqualTo(201);

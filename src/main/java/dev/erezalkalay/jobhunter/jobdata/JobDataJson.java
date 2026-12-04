@@ -41,18 +41,18 @@ class JobDataJson {
             .enable(SerializationFeature.INDENT_OUTPUT)
             .build();
 
-    byte[] write(JobDataV1 data) {
+    byte[] write(JobDataV2 data) {
         return mapper.writeValueAsBytes(data);
     }
 
     /** Reads at most {@code maxBytes}; anything larger, malformed or mistyped is a client error. */
-    JobDataV1 read(InputStream body, long maxBytes) {
+    JobDataV2 read(InputStream body, long maxBytes) {
         byte[] bytes = readBounded(body, maxBytes);
         if (bytes.length == 0) {
             throw new InvalidRequestException("The import file is empty");
         }
         try {
-            JobDataV1 data = mapper.readValue(bytes, JobDataV1.class);
+            JobDataV2 data = mapper.readValue(bytes, JobDataV2.class);
             if (data == null) {
                 throw new InvalidRequestException("The import file does not contain a job data export");
             }

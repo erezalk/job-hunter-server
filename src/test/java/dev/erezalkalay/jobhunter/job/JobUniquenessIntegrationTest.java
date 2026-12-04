@@ -79,11 +79,11 @@ class JobUniquenessIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void sameCompanyAndTitleInDifferentLocationIsStillADuplicate() throws Exception {
+    void sameCompanyAndTitleInDifferentCountryOrCityIsStillADuplicate() throws Exception {
         HttpResponse<String> first = client.postJson("/api/board/jobs",
-                "{\"title\":\"Location Role\",\"companyName\":\"Location Co\",\"location\":\"Berlin\"}");
+                "{\"title\":\"Location Role\",\"companyName\":\"Location Co\",\"country\":\"Germany\",\"city\":\"Berlin\"}");
         HttpResponse<String> second = client.postJson("/api/board/jobs",
-                "{\"title\":\"Location Role\",\"companyName\":\"Location Co\",\"location\":\"Munich\"}");
+                "{\"title\":\"Location Role\",\"companyName\":\"Location Co\",\"country\":\"Austria\",\"city\":\"Vienna\"}");
 
         assertThat(second.statusCode()).isEqualTo(200);
         assertThat(jobId(second)).isEqualTo(jobId(first));

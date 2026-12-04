@@ -207,7 +207,7 @@ Settings come from environment variables; a `.env` file in the directory you sta
 
 In the UI: Settings → AI Matching. Choose Anthropic or Gemini, a model id, save an API key (from the Anthropic Console or Google AI Studio) and optionally use **Test connection**. Then open a ticket and press **Evaluate fit**.
 
-- The job (title, company, location, work model, description) and the extracted CV text are sent to the provider, which returns structured JSON. A response without a valid integer score from 0 to 100 is rejected; nothing is stored.
+- The job (title, company, location — city and country as one line —, work model, description) and the extracted CV text are sent to the provider, which returns structured JSON. A response without a valid integer score from 0 to 100 is rejected; nothing is stored.
 - Results are stored per job and user. A non-forced evaluation whose CV, job content, provider and model are unchanged reuses the stored result; **Re-evaluate** always calls the provider.
 - **Minimum fit score** (default 70): after an evaluation, a job in New scoring below it moves to Low Match and its description and match details are discarded; a Low Match job scoring at or above it returns to New. Other statuses are never changed.
 - API keys are encrypted (AES-256-GCM) and never returned by the API. Provider errors are mapped to safe messages (invalid key, rate limit, quota, unavailable, timeout); transient outages are retried once, rate limits never.
@@ -215,7 +215,7 @@ In the UI: Settings → AI Matching. Choose Anthropic or Gemini, a model id, sav
 
 ## Job data export / import
 
-Settings → Data. **Export job data** downloads `job-hunter-export-YYYY-MM-DD.json` with every job you track and everything about it: job fields, Board status and order, star, notes, full status history, interview stages and the AI match (including External AI matches). It is a logical, versioned format (`formatVersion: 1`) without database ids or owner, meant to survive schema changes. CV, account information, settings (including AI configuration) and secrets are never included.
+Settings → Data. **Export job data** downloads `job-hunter-export-YYYY-MM-DD.json` with every job you track and everything about it: job fields, Board status and order, star, notes, full status history, interview stages and the AI match (including External AI matches). It is a logical, versioned format (`formatVersion: 2`; files exported before the country/city split, `formatVersion: 1`, still import, with each location restored as the city) without database ids or owner, meant to survive schema changes. CV, account information, settings (including AI configuration) and secrets are never included.
 
 **Import job data** restores such a file into an **empty** Board: the file is validated completely first, original timestamps and history are kept, and either everything is imported or nothing (single transaction). It is rejected — without changing anything — when you already have jobs on your Board. Other users' data never matters: everything is restored as your own records, even if someone else tracks the same company + title. Restored AI matches are shown as they were but re-run with the current CV on the next evaluation.
 

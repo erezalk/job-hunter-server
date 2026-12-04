@@ -9,6 +9,7 @@ public record AiMatchRequest(
         String cvText,
         String jobTitle,
         String companyName,
+        // City and country as one line (JobService.locationText); empty when neither is known.
         String jobLocation,
         String jobWorkModel,
         String jobDescription

@@ -33,7 +33,7 @@ class DatabaseSchemaIntegrationTest extends IntegrationTestBase {
 
         assertThat(query(url, "SELECT version || ' ' || description || ' ' || success FROM flyway_schema_history ORDER BY installed_rank"))
                 .containsExactly("1 initial schema true", "2 add stage scheduled end at true", "3 multiple integration tokens true",
-                        "4 excluded companies true", "5 search prompts true", "6 user status labels true");
+                        "4 excluded companies true", "5 search prompts true", "6 split job location into country and city true");
         assertThat(schema(url)).isEqualTo(schema(POSTGRES.getJdbcUrl()));
         assertThat(String.join("\n", schema(url))).contains("jobs.user_id bigint NO", "uq_jobs_user_company_title",
                 "FOREIGN KEY (job_id, user_id) REFERENCES jobs(id, user_id) ON DELETE CASCADE",
@@ -153,6 +153,56 @@ class DatabaseSchemaIntegrationTest extends IntegrationTestBase {
         // Removing an excluded company leaves the job at that company alone.
         exec(url, "DELETE FROM excluded_companies");
         assertThat(query(url, board)).isEqualTo(boardBefore);
+    }
+
+    @Test
+    void theLocationSplitMigrationKeepsEveryLocationExactlyAsTheCityAndLeavesCountryEmpty() throws Exception {
+        String url = createDatabase("schema_location_split");
+        assertThat(flyway(url, "5").migrate().success).isTrue();
+        exec(url,
+                "INSERT INTO users (email, password_hash, full_name) VALUES ('alice@example.com', 'x', 'Alice')",
+                "INSERT INTO users (email, password_hash, full_name) VALUES ('bob@example.com', 'x', 'Bob')",
+                "INSERT INTO companies (user_id, name, name_key) SELECT id, 'Flix', 'flix' FROM users WHERE email = 'alice@example.com'");
+        // Every shape a free-text location took: city, "city, country", a country alone, a region, "Remote",
+        // odd case/whitespace, an empty string, NULL, the 255-character maximum and non-ASCII text.
+        List<String> locations = List.of("Berlin", "Berlin, Germany", "Germany", "Tel Aviv District", "Remote", "  münchen  ",
+                "", "x".repeat(255), "Zürich / Remote (EU)");
+        for (int i = 0; i < locations.size(); i++) {
+            exec(url, "INSERT INTO jobs (user_id, company_id, title, description, location, work_model, url, company_key, title_key, "
+                    + "salary_min, salary_max, currency, source, discovered_at, created_at, updated_at) "
+                    + "SELECT c.user_id, c.id, 'Role " + i + "', 'Desc', '" + locations.get(i).replace("'", "''") + "', 'Hybrid', "
+                    + "'https://jobs.example.com/" + i + "', 'flix', 'role " + i + "', 100, 200, 'EUR', 'Manual', "
+                    + "'2026-01-02 03:04:05+00', '2026-01-02 03:04:05+00', '2026-02-03 04:05:06+00' FROM companies c");
+        }
+        exec(url, "INSERT INTO jobs (user_id, title, company_key, title_key) SELECT id, 'No Location', '', 'no location' "
+                        + "FROM users WHERE email = 'bob@example.com'",
+                "INSERT INTO applications (job_id, user_id, status_code) SELECT j.id, j.user_id, 'NEW' FROM jobs j");
+        // Every column except the location itself, which only changes its name.
+        String otherColumns = "SELECT j.id || '|' || j.user_id || '|' || coalesce(j.company_id::text, '-') || '|' || j.title || '|' "
+                + "|| coalesce(j.description, '-') || '|' || coalesce(j.work_model, '-') || '|' || coalesce(j.url, '-') || '|' "
+                + "|| j.company_key || '|' || j.title_key || '|' || coalesce(j.salary_min::text, '-') || '|' "
+                + "|| coalesce(j.currency, '-') || '|' || coalesce(j.source, '-') || '|' || j.discovered_at || '|' || j.created_at "
+                + "|| '|' || j.updated_at || '|' || a.status_code || '|' || a.updated_at FROM jobs j JOIN applications a ON a.job_id = j.id "
+                + "ORDER BY j.id";
+        List<String> before = query(url, otherColumns);
+        List<String> locationsBefore = query(url, "SELECT id || '|' || coalesce(location, '<null>') FROM jobs ORDER BY id");
+
+        assertThat(flyway(url).migrate().success).isTrue();
+
+        // Each value is the job's city exactly as stored (case, whitespace, empty string, NULL, length); no country is set.
+        assertThat(query(url, "SELECT id || '|' || coalesce(city, '<null>') FROM jobs ORDER BY id"))
+                .isEqualTo(locationsBefore).hasSize(10);
+        assertThat(query(url, "SELECT city FROM jobs WHERE title LIKE 'Role %' ORDER BY id")).isEqualTo(locations);
+        assertThat(query(url, "SELECT count(*) FROM jobs WHERE country IS NULL")).containsExactly("10");
+        // Nothing else of any job or ticket changed, not even updated_at.
+        assertThat(query(url, otherColumns)).isEqualTo(before);
+        assertThat(query(url, "SELECT column_name || ' ' || data_type || ' ' || character_maximum_length || ' ' || is_nullable "
+                + "FROM information_schema.columns WHERE table_name = 'jobs' AND column_name IN ('country', 'city', 'location') ORDER BY 1"))
+                .containsExactly("city character varying 255 YES", "country character varying 255 YES");
+        // Both stay optional and independent.
+        exec(url, "UPDATE jobs SET country = 'Germany' WHERE city = 'Berlin'", "UPDATE jobs SET city = NULL WHERE city = 'Remote'");
+        assertThat(query(url, "SELECT coalesce(country, '<null>') || '|' || coalesce(city, '<null>') FROM jobs "
+                + "WHERE title IN ('Role 0', 'Role 4') ORDER BY title")).containsExactly("Germany|Berlin", "<null>|<null>");
     }
 
     @Test

@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Restore rehearsal for a REAL v1 backup, run only on demand against the
+ * Restore rehearsal for a REAL v1 or v2 backup, run only on demand against the
  * disposable Testcontainers database:
  *
  * <pre>./mvnw test -Dtest=RealBackupRehearsalTest -Djobhunter.rehearsal.file=/path/to/job-hunter-export.json
@@ -33,7 +33,8 @@ import tools.jackson.databind.node.ObjectNode;
  * aggregate counts only, never contents. Another user first tracks the same
  * company + title as the backup's jobs, to prove that does not block the
  * restore and is left untouched. The re-export must equal the backup apart from
- * {@code exportedAt}.
+ * {@code exportedAt}; a v1 backup is compared in its v2 form (format version 2,
+ * each job's location as its city, exactly as it was, and an empty country).
  */
 @EnabledIfSystemProperty(named = "jobhunter.rehearsal.file", matches = ".+")
 class RealBackupRehearsalTest extends IntegrationTestBase {
@@ -53,7 +54,7 @@ class RealBackupRehearsalTest extends IntegrationTestBase {
         String backup = Files.readString(file, StandardCharsets.UTF_8);
         JsonNode original = JSON.readTree(backup);
         assertThat(original.get("format").asString()).isEqualTo("job-hunter-jobs");
-        assertThat(original.get("formatVersion").asInt()).isEqualTo(1);
+        assertThat(original.get("formatVersion").asInt()).isIn(1, 2);
         int jobs = original.get("jobs").size();
         String expectedJobs = System.getProperty("jobhunter.rehearsal.expectedJobs");
         if (expectedJobs != null) {
@@ -112,7 +113,7 @@ class RealBackupRehearsalTest extends IntegrationTestBase {
         // Re-export: the same logical data, apart from exportedAt.
         String reExport = owner.get("/api/job-data/export").body();
         JsonNode reExported = withoutExportedAt(reExport);
-        JsonNode expected = withoutExportedAt(backup);
+        JsonNode expected = asVersionTwo(withoutExportedAt(backup));
         assertThat(reExported).isEqualTo(expected);
 
         // The other user's identical-looking jobs are untouched; nothing of theirs leaked into the owner's export.
@@ -137,6 +138,24 @@ class RealBackupRehearsalTest extends IntegrationTestBase {
         Map<String, Long> counts = new TreeMap<>();
         values.forEach(value -> counts.merge(value, 1L, Long::sum));
         return counts;
+    }
+
+    // What a v1 backup becomes on import: version 2, location -> city (as is), country empty.
+    private static JsonNode asVersionTwo(JsonNode export) {
+        ObjectNode file = (ObjectNode) export;
+        if (file.get("formatVersion").asInt() == 1) {
+            file.put("formatVersion", 2);
+            for (JsonNode job : file.get("jobs")) {
+                ObjectNode entry = (ObjectNode) job;
+                JsonNode location = entry.remove("location");
+                entry.putNull("country");
+                entry.putNull("city");
+                if (location != null) {
+                    entry.set("city", location);
+                }
+            }
+        }
+        return file;
     }
 
     private static JsonNode withoutExportedAt(String export) {
