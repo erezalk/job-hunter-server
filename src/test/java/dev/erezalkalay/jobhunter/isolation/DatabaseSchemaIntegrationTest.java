@@ -34,7 +34,7 @@ class DatabaseSchemaIntegrationTest extends IntegrationTestBase {
         assertThat(query(url, "SELECT version || ' ' || description || ' ' || success FROM flyway_schema_history ORDER BY installed_rank"))
                 .containsExactly("1 initial schema true", "2 add stage scheduled end at true", "3 multiple integration tokens true",
                         "4 excluded companies true", "5 search prompts true", "6 split job location into country and city true",
-                        "7 user status labels true");
+                        "7 user status labels true", "8 board calendar true");
         assertThat(schema(url)).isEqualTo(schema(POSTGRES.getJdbcUrl()));
         assertThat(String.join("\n", schema(url))).contains("jobs.user_id bigint NO", "uq_jobs_user_company_title",
                 "FOREIGN KEY (job_id, user_id) REFERENCES jobs(id, user_id) ON DELETE CASCADE",
@@ -207,6 +207,43 @@ class DatabaseSchemaIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void theBoardCalendarMigrationIsAdditiveAndTiesEachColorToTheSameUsersCompany() throws Exception {
+        String url = createDatabase("schema_board_calendar");
+        assertThat(flyway(url, "7").migrate().success).isTrue();
+        exec(url,
+                "INSERT INTO users (email, password_hash, full_name) VALUES ('alice@example.com', 'x', 'Alice')",
+                "INSERT INTO users (email, password_hash, full_name) VALUES ('bob@example.com', 'x', 'Bob')",
+                "INSERT INTO settings (user_id, theme, timezone, minimum_fit_score) SELECT id, 'DARK', 'Asia/Jerusalem', 80 FROM users",
+                "INSERT INTO companies (user_id, name, name_key) SELECT id, 'Wiz', 'wiz' FROM users");
+        String settings = "SELECT u.email || '|' || s.theme || '|' || s.timezone || '|' || s.visible_board_statuses || '|' "
+                + "|| s.minimum_fit_score || '|' || s.updated_at FROM settings s JOIN users u ON u.id = s.user_id ORDER BY u.email";
+        List<String> settingsBefore = query(url, settings);
+
+        assertThat(flyway(url).migrate().success).isTrue();
+
+        // Every existing user keeps every setting and has company colors off; nobody has a color yet.
+        assertThat(query(url, settings)).isEqualTo(settingsBefore).hasSize(2);
+        assertThat(query(url, "SELECT count(*) FROM settings WHERE NOT calendar_company_colors")).containsExactly("2");
+        assertThat(query(url, "SELECT count(*) FROM company_colors")).containsExactly("0");
+        String alice = "(SELECT id FROM users WHERE email = 'alice@example.com')";
+        String aliceWiz = "(SELECT c.id FROM companies c JOIN users u ON u.id = c.user_id WHERE u.email = 'alice@example.com')";
+        String bobWiz = "(SELECT c.id FROM companies c JOIN users u ON u.id = c.user_id WHERE u.email = 'bob@example.com')";
+        exec(url, "INSERT INTO company_colors (user_id, company_id, color_key) VALUES (" + alice + ", " + aliceWiz + ", 'c-cato')");
+        // One color per company, only the same user's company, never a blank key.
+        assertThatThrownBy(() -> exec(url,
+                "INSERT INTO company_colors (user_id, company_id, color_key) VALUES (" + alice + ", " + aliceWiz + ", 'c4')"))
+                .hasMessageContaining("pk_company_colors");
+        assertThatThrownBy(() -> exec(url,
+                "INSERT INTO company_colors (user_id, company_id, color_key) VALUES (" + alice + ", " + bobWiz + ", 'c4')"))
+                .hasMessageContaining("fk_company_colors_company");
+        assertThatThrownBy(() -> exec(url,
+                "UPDATE company_colors SET color_key = ' c4'")).hasMessageContaining("ck_company_colors_color_key_not_blank");
+        // Deleting the company deletes its color.
+        exec(url, "DELETE FROM companies WHERE id = " + aliceWiz);
+        assertThat(query(url, "SELECT count(*) FROM company_colors")).containsExactly("0");
+    }
+
+    @Test
     void aFullDatabaseBackupAndRestoreKeepsEveryTokenWithItsOwner() throws Exception {
         String source = "backup_source_" + System.nanoTime();
         String target = "backup_target_" + System.nanoTime();
@@ -249,7 +286,7 @@ class DatabaseSchemaIntegrationTest extends IntegrationTestBase {
     @Test
     void everyTableWithAnOwnerRequiresOneAndIsDeletedWithIt() throws Exception {
         String url = POSTGRES.getJdbcUrl();
-        List<String> ownedTables = List.of("applications", "companies", "cvs", "excluded_companies", "integration_tokens", "job_matches", "jobs",
+        List<String> ownedTables = List.of("applications", "companies", "company_colors", "cvs", "excluded_companies", "integration_tokens", "job_matches", "jobs",
                 "search_prompts", "settings", "user_status_labels");
 
         assertThat(query(url, """
@@ -269,6 +306,7 @@ class DatabaseSchemaIntegrationTest extends IntegrationTestBase {
                 ORDER BY 1"""))
                 .containsExactly(
                         "applications FOREIGN KEY (job_id, user_id) REFERENCES jobs(id, user_id) ON DELETE CASCADE",
+                        "company_colors FOREIGN KEY (company_id, user_id) REFERENCES companies(id, user_id) ON DELETE CASCADE",
                         "job_matches FOREIGN KEY (cv_id, user_id) REFERENCES cvs(id, user_id) ON DELETE SET NULL (cv_id)",
                         "job_matches FOREIGN KEY (job_id, user_id) REFERENCES jobs(id, user_id) ON DELETE CASCADE",
                         "jobs FOREIGN KEY (company_id, user_id) REFERENCES companies(id, user_id)");
