@@ -241,8 +241,9 @@ All endpoints except `POST /api/auth/login`, `POST /api/auth/register` and `GET 
 | Auth | `GET /api/auth/csrf`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/register` (sign-up, logs in), `POST /api/auth/change-password` |
 | Board | `GET /api/board`, `POST /api/board/jobs` (add and track; 201 new, 200 already on the Board) |
 | Jobs | `GET`/`PATCH /api/jobs/{id}` (a job is created with its ticket via `POST /api/board/jobs` and deleted with it via `DELETE /api/applications/{id}`) |
-| Applications | `GET /api/applications`, `GET`/`DELETE /api/applications/{id}`, `PATCH .../{id}/status`, `.../move`, `.../starred`, `.../notes`, `GET .../{id}/status-history`, `GET /api/application-statuses` |
+| Applications | `GET /api/applications`, `GET`/`DELETE /api/applications/{id}`, `PATCH .../{id}/status`, `.../move`, `.../starred`, `.../notes`, `GET .../{id}/status-history`, `GET /api/application-statuses` (each with the user's column name `label` and `defaultLabel`), `PUT /api/application-statuses/labels` (`{"labels":{"CV_SENT":"Applied"}}` replaces all custom column names; missing, blank or default values restore the default; 400 on an unknown code, over 100 characters or two columns with the same name ignoring case) |
 | Stages | `GET`/`POST /api/applications/{id}/stages`, `PATCH`/`DELETE .../stages/{stageId}`, `GET /api/stages/upcoming` |
+| Calendar | `GET /api/calendar?timezone=` (next, this and last week, Sunday to Saturday, of Interview Process and Archived stages, plus the idle / never scheduled / waiting lines; `timezone` defaults to the Settings one, unknown → 400; with Settings `calendarCompanyColors` on, a company first shown gets a color it keeps) |
 | CV | `GET`/`POST /api/cv`, `GET /api/cv/file` |
 | AI match | `GET /api/jobs/{jobId}/match`, `POST /api/jobs/{jobId}/match/evaluate?force=` |
 | Settings | `GET`/`PUT /api/settings`, `PUT`/`DELETE /api/settings/ai/api-key`, `DELETE /api/settings/ai`, `POST /api/settings/ai/test-connection` |

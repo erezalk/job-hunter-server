@@ -136,10 +136,6 @@ public class ApplicationService {
         return applicationStatusHistoryRepository.findAllByApplicationIdOrderByEnteredAtAsc(applicationId);
     }
 
-    public List<ApplicationStatus> listStatuses() {
-        return applicationStatusRepository.findAllByOrderBySortOrderAsc();
-    }
-
     /**
      * Moves an Application to any board status. There is no rigid workflow
      * or terminal-status lock: this behaves like dragging a

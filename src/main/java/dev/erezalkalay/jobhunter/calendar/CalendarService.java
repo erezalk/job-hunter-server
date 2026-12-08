@@ -1,0 +1,260 @@
+package dev.erezalkalay.jobhunter.calendar;
+
+import dev.erezalkalay.jobhunter.calendar.dto.CalendarResponse;
+import dev.erezalkalay.jobhunter.common.exception.InvalidRequestException;
+import dev.erezalkalay.jobhunter.settings.Settings;
+import dev.erezalkalay.jobhunter.settings.SettingsService;
+import java.time.DateTimeException;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+/**
+ * The current user's interview calendar: the stages of their tickets in
+ * Interview Process or Archived, for next week, this week and last week
+ * (Sunday to Saturday) in one timezone, plus the status lines shown under
+ * This week. Every query is scoped to the current user.
+ *
+ * <p>With company colors on, each company keeps the color it got the first
+ * time it showed on the calendar. A company first shown takes the first
+ * palette key nobody holds; when none is left, a key held only by companies
+ * with no ticket in Interview Process and nothing in the weeks shown, so two
+ * companies never share a color on screen. An active company's key is never
+ * reused.
+ */
+@Service
+@Transactional(readOnly = true)
+public class CalendarService {
+
+    private static final Pattern CANCELLED = Pattern.compile("cancel{1,2}ed", Pattern.CASE_INSENSITIVE);
+
+    private static final Logger log = LoggerFactory.getLogger(CalendarService.class);
+
+    /** Assignment order of new colors; c3 is retired (too close to the oranges) and never assigned. */
+    static final List<String> PALETTE = List.of("c0", "c1", "c2", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11",
+            "c12", "c13", "c14", "c15", "c16", "c17");
+
+    private static final String INTERVIEW_PROCESS = "INTERVIEW_PROCESS";
+    private static final String ARCHIVED = "ARCHIVED";
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+    private static final Comparator<String> BY_NAME =
+            Comparator.comparing((String name) -> name.toLowerCase(Locale.ROOT)).thenComparing(Comparator.naturalOrder());
+
+    private final CalendarRepository calendarRepository;
+    private final CompanyColorRepository companyColorRepository;
+    private final SettingsService settingsService;
+
+    public CalendarService(
+            CalendarRepository calendarRepository,
+            CompanyColorRepository companyColorRepository,
+            SettingsService settingsService
+    ) {
+        this.calendarRepository = calendarRepository;
+        this.companyColorRepository = companyColorRepository;
+        this.settingsService = settingsService;
+    }
+
+    /**
+     * The calendar in {@code timezone} (an IANA name; null or blank means the
+     * user's Settings timezone, an unknown one is a 400). May store colors for
+     * companies shown for the first time, so it is a read-write transaction.
+     */
+    @Transactional
+    public CalendarResponse forCurrentUser(String timezone) {
+        Settings settings = settingsService.getForCurrentUser();
+        Long userId = settings.getUser().getId();
+        ZoneId zone = resolveZone(timezone, settings.getTimezone());
+        Instant now = Instant.now();
+        LocalDate today = LocalDate.ofInstant(now, zone);
+        LocalDate thisWeek = weekStart(today);
+        LocalDate firstShown = thisWeek.minusWeeks(1);
+        LocalDate lastShown = thisWeek.plusWeeks(2).minusDays(1);
+
+        List<CalendarStageRow> stages = calendarRepository.findStagesForUser(userId, List.of(INTERVIEW_PROCESS, ARCHIVED));
+        List<CalendarApplicationRow> interviewing = calendarRepository.findApplicationsForUser(userId, INTERVIEW_PROCESS);
+
+        List<CalendarStageRow> shown = stages.stream()
+                .filter(stage -> stage.scheduledAt() != null)
+                .filter(stage -> {
+                    LocalDate date = LocalDate.ofInstant(stage.scheduledAt(), zone);
+                    return !date.isBefore(firstShown) && !date.isAfter(lastShown);
+                })
+                .toList();
+        Map<Long, String> colors = settings.isCalendarCompanyColors()
+                ? companyColors(userId, shown, interviewing)
+                : Map.of();
+        List<CalendarResponse.Event> events = shown.stream()
+                .map(stage -> toEvent(stage, zone, colors.get(stage.companyId())))
+                .toList();
+
+        // Undated stages still to be scheduled: none with an outcome, none of an Archived ticket.
+        List<String> waiting = new ArrayList<>();
+        Set<String> waitingCompanies = new HashSet<>();
+        for (CalendarStageRow stage : stages) {
+            if (stage.scheduledAt() != null || StringUtils.hasLength(stage.outcome()) || ARCHIVED.equals(stage.statusCode())) {
+                continue;
+            }
+            waiting.add(stage.company() + " – " + stage.stageName()
+                    + (StringUtils.hasLength(stage.notes()) ? " (" + stage.notes().strip() + ")" : ""));
+            waitingCompanies.add(stage.company());
+        }
+
+        // Per Interview Process ticket: ever dated, and anything after now.
+        Set<Long> dated = new HashSet<>();
+        Set<Long> upcoming = new HashSet<>();
+        for (CalendarStageRow stage : stages) {
+            if (stage.scheduledAt() != null) {
+                dated.add(stage.applicationId());
+                // A cancelled meeting is no meeting: it doesn't keep the ticket off the "nothing scheduled" line.
+                if (stage.scheduledAt().isAfter(now) && !isCancelled(stage.outcome())) {
+                    upcoming.add(stage.applicationId());
+                }
+            }
+        }
+        Set<String> neverScheduled = new TreeSet<>(BY_NAME);
+        Set<String> idle = new TreeSet<>(BY_NAME);
+        for (CalendarApplicationRow application : interviewing) {
+            if (!dated.contains(application.applicationId())) {
+                neverScheduled.add(application.company());
+            }
+            if (!upcoming.contains(application.applicationId())) {
+                idle.add(application.company());
+            }
+        }
+        idle.removeAll(neverScheduled);
+        List<String> never = neverScheduled.stream().filter(company -> !waitingCompanies.contains(company)).toList();
+
+        List<CalendarResponse.Week> weeks = List.of(
+                new CalendarResponse.Week("next", "Next week", thisWeek.plusWeeks(1)),
+                new CalendarResponse.Week("current", "This week", thisWeek),
+                new CalendarResponse.Week("previous", "Last week", firstShown));
+        return new CalendarResponse(today, zone.getId(), settings.isCalendarCompanyColors(), weeks, events,
+                List.copyOf(idle), never, waiting);
+    }
+
+    /** The Sunday on or before {@code day}: weeks run Sunday to Saturday. */
+    static LocalDate weekStart(LocalDate day) {
+        return day.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY));
+    }
+
+    /**
+     * Every color the user's companies hold, by company id, after giving one
+     * to each company shown without one (alphabetically). Existing colors are
+     * never changed; a concurrent request that stored a color first wins.
+     */
+    private Map<Long, String> companyColors(Long userId, List<CalendarStageRow> shown, List<CalendarApplicationRow> interviewing) {
+        Map<Long, String> colors = loadColors(userId);
+        Set<Long> active = interviewing.stream().map(CalendarApplicationRow::companyId).collect(Collectors.toSet());
+        Map<Long, String> onScreen = new LinkedHashMap<>();
+        shown.forEach(stage -> onScreen.put(stage.companyId(), stage.company()));
+        List<Long> newcomers = onScreen.keySet().stream()
+                .filter(companyId -> !colors.containsKey(companyId))
+                .sorted(Comparator.comparing((Long companyId) -> onScreen.get(companyId), BY_NAME)
+                        .thenComparing(Comparator.naturalOrder()))
+                .toList();
+        if (newcomers.isEmpty()) {
+            return colors;
+        }
+        for (Long companyId : newcomers) {
+            String colorKey = pickColor(colors, active, onScreen.keySet());
+            if (colorKey == null) {
+                log.warn("No calendar color left for company {} of user {}: every palette color is held by a company "
+                        + "in Interview Process or shown on the calendar", companyId, userId);
+                continue;
+            }
+            companyColorRepository.insertIfAbsent(userId, companyId, colorKey);
+            colors.put(companyId, colorKey);
+        }
+        return loadColors(userId);
+    }
+
+    /**
+     * The first palette key no company holds; otherwise the first one whose
+     * holders are all neither active nor on screen; otherwise null.
+     */
+    static String pickColor(Map<Long, String> colors, Set<Long> active, Set<Long> onScreen) {
+        Collection<String> held = colors.values();
+        for (String key : PALETTE) {
+            if (!held.contains(key)) {
+                return key;
+            }
+        }
+        Set<String> inUse = colors.entrySet().stream()
+                .filter(entry -> active.contains(entry.getKey()) || onScreen.contains(entry.getKey()))
+                .map(Map.Entry::getValue)
+                .collect(Collectors.toSet());
+        for (String key : PALETTE) {
+            if (!inUse.contains(key)) {
+                return key;
+            }
+        }
+        return null;
+    }
+
+    private Map<Long, String> loadColors(Long userId) {
+        Map<Long, String> colors = new HashMap<>();
+        companyColorRepository.findAllByUserId(userId).forEach(color -> colors.put(color.getCompanyId(), color.getColorKey()));
+        return colors;
+    }
+
+    private static CalendarResponse.Event toEvent(CalendarStageRow stage, ZoneId zone, String colorKey) {
+        String name = stage.stageName();
+        String notes = stage.notes() == null ? "" : stage.notes().strip();
+        // "Zoom" for a Zoom stage; for an On-Site one, short notes name the place.
+        String where = name.contains("Zoom") ? "Zoom"
+                : name.contains("On-Site") && !notes.isEmpty() && notes.codePointCount(0, notes.length()) < 60 ? notes : "";
+        return new CalendarResponse.Event(
+                stage.applicationId(),
+                stage.stageId(),
+                stage.company(),
+                stage.jobTitle(),
+                name.replace(", Zoom", ""),
+                LocalDate.ofInstant(stage.scheduledAt(), zone),
+                TIME.format(stage.scheduledAt().atZone(zone)),
+                stage.scheduledEndAt() == null ? null : TIME.format(stage.scheduledEndAt().atZone(zone)),
+                stage.interviewerNames() == null ? "" : stage.interviewerNames(),
+                where,
+                stage.outcome() == null ? "" : stage.outcome(),
+                ARCHIVED.equals(stage.statusCode()),
+                colorKey
+        );
+    }
+
+    private static ZoneId resolveZone(String requested, String fromSettings) {
+        if (!StringUtils.hasText(requested)) {
+            return ZoneId.of(fromSettings);
+        }
+        try {
+            return ZoneId.of(requested);
+        } catch (DateTimeException e) {
+            throw new InvalidRequestException("Unknown timezone: " + requested + " (use an IANA name such as Europe/Berlin)");
+        }
+    }
+
+    /** An outcome saying "cancelled" (either spelling, any case), as the web draws it dashed. */
+    static boolean isCancelled(String outcome) {
+        return outcome != null && CANCELLED.matcher(outcome).find();
+    }
+
+}

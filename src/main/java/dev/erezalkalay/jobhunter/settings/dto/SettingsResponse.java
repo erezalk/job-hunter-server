@@ -12,7 +12,8 @@ public record SettingsResponse(
         String aiProvider,
         String aiModel,
         boolean anthropicApiKeyConfigured,
-        boolean geminiApiKeyConfigured
+        boolean geminiApiKeyConfigured,
+        boolean calendarCompanyColors
 ) {
 
     public static SettingsResponse from(Settings settings) {
@@ -24,7 +25,8 @@ public record SettingsResponse(
                 settings.getAiProvider(),
                 settings.getAiModel(),
                 StringUtils.hasText(settings.getAnthropicApiKeyEncrypted()),
-                StringUtils.hasText(settings.getGeminiApiKeyEncrypted())
+                StringUtils.hasText(settings.getGeminiApiKeyEncrypted()),
+                settings.isCalendarCompanyColors()
         );
     }
 }
