@@ -53,8 +53,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ApiError.of(404, "Not Found", ex.getMessage(), request.getRequestURI()));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ex.getCode() == null
+                ? ApiError.of(404, "Not Found", ex.getMessage(), request.getRequestURI())
+                : ApiError.withCode(404, "Not Found", ex.getMessage(), ex.getCode(), request.getRequestURI(), null));
     }
 
     // Still a 404 like any missing resource; the code lets an integration client tell it from an unknown route.

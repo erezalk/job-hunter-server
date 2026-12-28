@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.List;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -32,6 +33,12 @@ public class Job {
     /** Assigned server-side to jobs created through the MCP integration. */
     public static final String SOURCE_EXTERNAL_AI = "External AI";
     public static final int SOURCE_MAX_LENGTH = 100;
+    /**
+     * The work models the integration API accepts when it sets one (the same
+     * values the app suggests). The field itself stays free text: jobs added or
+     * edited in the app may carry any value.
+     */
+    public static final List<String> WORK_MODELS = List.of("Remote", "Hybrid", "Onsite");
     /**
      * Request limit for a description (the column is TEXT): far above any real
      * posting, it only stops accidental megabyte payloads and AI prompts.

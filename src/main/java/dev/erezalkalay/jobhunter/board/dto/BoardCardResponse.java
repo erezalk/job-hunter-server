@@ -20,11 +20,12 @@ public record BoardCardResponse(
         BigDecimal fitScore,
         String statusCode,
         boolean starred,
+        long stageCount,
         Instant discoveredAt,
         Instant createdAt
 ) {
 
-    public static BoardCardResponse from(Application application, BigDecimal fitScore) {
+    public static BoardCardResponse from(Application application, BigDecimal fitScore, long stageCount) {
         var job = application.getJob();
         return new BoardCardResponse(
                 application.getId(),
@@ -37,6 +38,7 @@ public record BoardCardResponse(
                 fitScore,
                 application.getStatus().getCode(),
                 application.isStarred(),
+                stageCount,
                 job.getDiscoveredAt(),
                 application.getCreatedAt()
         );

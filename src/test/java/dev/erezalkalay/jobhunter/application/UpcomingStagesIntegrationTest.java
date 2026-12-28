@@ -62,22 +62,32 @@ class UpcomingStagesIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void carriesTheOptionalEndTimeWithoutChangingWhichStagesQualify() throws Exception {
+    void carriesTheOptionalEndTime() throws Exception {
         int app = addJob("UpG Corp", "UpG Engineer");
         Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
         Instant end = start.plus(1, ChronoUnit.HOURS);
         client.postJson("/api/applications/" + app + "/stages",
                 "{\"name\":\"UpG with end\",\"scheduledAt\":\"" + start + "\",\"scheduledEndAt\":\"" + end + "\"}");
         addStage(app, "UpG without end", start.plus(1, ChronoUnit.DAYS));
-        // Qualification depends on the start only: a stage that started but has not ended is not upcoming.
-        client.postJson("/api/applications/" + app + "/stages", "{\"name\":\"UpG running\",\"scheduledAt\":\""
-                + Instant.now().minus(1, ChronoUnit.HOURS) + "\",\"scheduledEndAt\":\"" + Instant.now().plus(1, ChronoUnit.HOURS) + "\"}");
 
         List<Map<String, Object>> mine = upcomingFor(app);
 
         assertThat(mine).extracting(r -> r.get("stageName")).containsExactly("UpG with end", "UpG without end");
         assertThat(mine.get(0).get("scheduledEndAt")).isEqualTo(end.toString());
         assertThat(mine.get(1).get("scheduledEndAt")).isNull();
+    }
+
+    @Test
+    void aStageStaysUntilItsEndPassesAndAnOngoingOneComesFirst() throws Exception {
+        int app = addJob("UpH Corp", "UpH Engineer");
+        Instant now = Instant.now();
+        addStage(app, "UpH next", now.plus(10, ChronoUnit.MINUTES));
+        addStage(app, "UpH ongoing", now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.HOURS));
+        addStage(app, "UpH ended", now.minus(2, ChronoUnit.HOURS), now.minus(1, ChronoUnit.MINUTES));
+        // Without an end time the start decides, even when it was only a minute ago.
+        addStage(app, "UpH started without end", now.minus(1, ChronoUnit.MINUTES));
+
+        assertThat(upcomingFor(app)).extracting(r -> r.get("stageName")).containsExactly("UpH ongoing", "UpH next");
     }
 
     @Test
@@ -164,8 +174,13 @@ class UpcomingStagesIntegrationTest extends IntegrationTestBase {
     }
 
     private int addStage(int applicationId, String name, Instant scheduledAt) throws Exception {
+        return addStage(applicationId, name, scheduledAt, null);
+    }
+
+    private int addStage(int applicationId, String name, Instant scheduledAt, Instant scheduledEndAt) throws Exception {
         String json = "{\"name\":\"" + name + "\""
-                + (scheduledAt == null ? "" : ",\"scheduledAt\":\"" + scheduledAt + "\"") + "}";
+                + (scheduledAt == null ? "" : ",\"scheduledAt\":\"" + scheduledAt + "\"")
+                + (scheduledEndAt == null ? "" : ",\"scheduledEndAt\":\"" + scheduledEndAt + "\"") + "}";
         HttpResponse<String> response = client.postJson("/api/applications/" + applicationId + "/stages", json);
         assertThat(response.statusCode()).isEqualTo(201);
         return JsonPath.read(response.body(), "$.id");

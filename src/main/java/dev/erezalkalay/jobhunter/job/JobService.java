@@ -105,6 +105,31 @@ public class JobService {
     }
 
     /**
+     * Sets only the given country / city / work model of a job the caller has
+     * already resolved for its owner and validated: a {@code null} argument
+     * keeps the stored value, {@code Optional.empty()} clears it, a value is
+     * stored as given. Nothing else of the job is read, rewritten or
+     * normalized; it is saved only when at least one field was given. Like
+     * any edit, it never touches the JobMatch and makes no AI call.
+     */
+    @Transactional
+    public Job updateCountryCityWorkModel(Job job, Optional<String> country, Optional<String> city, Optional<String> workModel) {
+        if (country == null && city == null && workModel == null) {
+            return job;
+        }
+        if (country != null) {
+            job.setCountry(country.orElse(null));
+        }
+        if (city != null) {
+            job.setCity(city.orElse(null));
+        }
+        if (workModel != null) {
+            job.setWorkModel(workModel.orElse(null));
+        }
+        return jobRepository.saveAndFlush(job);
+    }
+
+    /**
      * The job fields that make up the AI evaluation input (AiMatchRequest);
      * part of the JobMatch fingerprint, which only decides whether a
      * non-forced evaluation may reuse the stored match.
