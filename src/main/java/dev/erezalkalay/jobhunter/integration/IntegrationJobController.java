@@ -1,5 +1,6 @@
 package dev.erezalkalay.jobhunter.integration;
 
+import dev.erezalkalay.jobhunter.application.StatusLabelService;
 import dev.erezalkalay.jobhunter.board.BoardService;
 import dev.erezalkalay.jobhunter.job.Job;
 import dev.erezalkalay.jobhunter.jobmatch.ImportedMatch;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  * is always the token's user and the body has no owner field. Jobs created
  * here get source "External AI"; an optional already-calculated fit result is
  * stored as a JobMatch attributed to External AI (no AI provider is called).
+ * {@code statusLabel} is the token owner's own name for the Board column.
  */
 @RestController
 @RequestMapping("/api/integrations")
@@ -29,9 +31,11 @@ public class IntegrationJobController {
     }
 
     private final BoardService boardService;
+    private final StatusLabelService statusLabelService;
 
-    public IntegrationJobController(BoardService boardService) {
+    public IntegrationJobController(BoardService boardService, StatusLabelService statusLabelService) {
         this.boardService = boardService;
+        this.statusLabelService = statusLabelService;
     }
 
     @PostMapping("/jobs")
@@ -48,7 +52,7 @@ public class IntegrationJobController {
                         application.getJob().getTitle(),
                         application.getJob().getCompany() == null ? null : application.getJob().getCompany().getName(),
                         application.getStatus().getCode(),
-                        application.getStatus().getLabel(),
+                        statusLabelService.forCurrentUser().labelOf(application.getStatus()),
                         result.importedMatch() == null ? null : result.importedMatch().getMatchScore().intValue()));
     }
 }

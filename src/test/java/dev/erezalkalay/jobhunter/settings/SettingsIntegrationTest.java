@@ -49,6 +49,42 @@ class SettingsIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void calendarCompanyColorsRoundTripsAndIsLeftUnchangedWhenOmittedOrNull() throws Exception {
+        // The other settings stay at their defaults: this class shares one user.
+        String base = "{\"theme\":\"SYSTEM\",\"timezone\":\"UTC\",\"visibleBoardStatuses\":"
+                + "[\"NEW\",\"CV_SENT\",\"INTERVIEW_PROCESS\",\"OFFER\",\"REJECTED\",\"ARCHIVED\"],\"minimumFitScore\":70";
+        assertThat(client.putJson("/api/settings", base + ",\"calendarCompanyColors\":false}").statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<Boolean>read(client.get("/api/settings").body(), "$.calendarCompanyColors")).isFalse();
+
+        HttpResponse<String> on = client.putJson("/api/settings", base + ",\"calendarCompanyColors\":true}");
+        assertThat(on.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<Boolean>read(on.body(), "$.calendarCompanyColors")).isTrue();
+
+        // A client that predates the setting (field absent) or sends null keeps it as it is.
+        HttpResponse<String> omitted = client.putJson("/api/settings", base + "}");
+        assertThat(JsonPath.<Boolean>read(omitted.body(), "$.calendarCompanyColors")).isTrue();
+        HttpResponse<String> explicitNull = client.putJson("/api/settings", base + ",\"calendarCompanyColors\":null}");
+        assertThat(JsonPath.<Boolean>read(explicitNull.body(), "$.calendarCompanyColors")).isTrue();
+        assertThat(JsonPath.<Boolean>read(client.get("/api/settings").body(), "$.calendarCompanyColors")).isTrue();
+
+        HttpResponse<String> off = client.putJson("/api/settings", base + ",\"calendarCompanyColors\":false}");
+        assertThat(JsonPath.<Boolean>read(off.body(), "$.calendarCompanyColors")).isFalse();
+        assertThat(JsonPath.<Boolean>read(client.get("/api/settings").body(), "$.calendarCompanyColors")).isFalse();
+    }
+
+    @Test
+    void newAccountsHaveCalendarCompanyColorsOff() throws Exception {
+        TestApiClient fresh = new TestApiClient(port);
+        String password = "fresh-password-123";
+        assertThat(fresh.register("settings-fresh-" + System.nanoTime() + "@jobhunter.local", password, password).statusCode())
+                .isEqualTo(201);
+
+        HttpResponse<String> response = fresh.get("/api/settings");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<Boolean>read(response.body(), "$.calendarCompanyColors")).isFalse();
+    }
+
+    @Test
     void emptyVisibleBoardColumnsSelectionIsRejected() throws Exception {
         String update = """
                 {"theme":"SYSTEM","timezone":"UTC","visibleBoardStatuses":[],"minimumFitScore":70}

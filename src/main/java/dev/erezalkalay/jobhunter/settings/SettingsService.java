@@ -90,6 +90,9 @@ public class SettingsService {
         settings.setMinimumFitScore(request.minimumFitScore());
         settings.setAiProvider(provider);
         settings.setAiModel(model);
+        if (request.calendarCompanyColors() != null) {
+            settings.setCalendarCompanyColors(request.calendarCompanyColors());
+        }
         return settings;
     }
 

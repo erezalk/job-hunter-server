@@ -1,5 +1,6 @@
 package dev.erezalkalay.jobhunter.board;
 
+import dev.erezalkalay.jobhunter.application.StatusLabelService;
 import dev.erezalkalay.jobhunter.application.dto.ApplicationResponse;
 import dev.erezalkalay.jobhunter.board.dto.BoardCardResponse;
 import dev.erezalkalay.jobhunter.job.dto.JobRequest;
@@ -18,9 +19,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class BoardController {
 
     private final BoardService boardService;
+    private final StatusLabelService statusLabelService;
 
-    public BoardController(BoardService boardService) {
+    public BoardController(BoardService boardService, StatusLabelService statusLabelService) {
         this.boardService = boardService;
+        this.statusLabelService = statusLabelService;
     }
 
     @GetMapping
@@ -33,6 +36,6 @@ public class BoardController {
         BoardService.AddJobResult result = boardService.addAndTrackJob(request);
         // 201 when a new Board ticket was created, 200 when the job was already on the Board.
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
-                .body(ApplicationResponse.from(result.application()));
+                .body(ApplicationResponse.from(result.application(), statusLabelService.forCurrentUser()));
     }
 }

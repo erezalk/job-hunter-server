@@ -51,6 +51,10 @@ public class Settings {
     @Column(name = "minimum_fit_score", nullable = false)
     private int minimumFitScore = DEFAULT_MINIMUM_FIT_SCORE;
 
+    // Interview calendar: show each company in its own color (see CalendarService).
+    @Column(name = "calendar_company_colors", nullable = false)
+    private boolean calendarCompanyColors;
+
     @Column(name = "ai_provider")
     private String aiProvider;
 
@@ -118,6 +122,14 @@ public class Settings {
 
     public void setMinimumFitScore(int minimumFitScore) {
         this.minimumFitScore = minimumFitScore;
+    }
+
+    public boolean isCalendarCompanyColors() {
+        return calendarCompanyColors;
+    }
+
+    public void setCalendarCompanyColors(boolean calendarCompanyColors) {
+        this.calendarCompanyColors = calendarCompanyColors;
     }
 
     public String getAiProvider() {

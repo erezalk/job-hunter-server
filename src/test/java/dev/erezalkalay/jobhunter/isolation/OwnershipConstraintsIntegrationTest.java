@@ -94,6 +94,22 @@ class OwnershipConstraintsIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void aCompanyColorCannotPointAtAnotherUsersCompanyAndGoesWithItsCompany() throws Exception {
+        long companyA = Long.parseLong(testData.strings("SELECT company_id::text FROM jobs WHERE id = ?", jobA).get(0));
+        long companyB = Long.parseLong(testData.strings("SELECT company_id::text FROM jobs WHERE id = ?", jobB).get(0));
+        assertThatThrownBy(() -> testData.update(
+                "INSERT INTO company_colors (user_id, company_id, color_key) VALUES (?, ?, 'c0')", userA, companyB))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        testData.update("INSERT INTO company_colors (user_id, company_id, color_key) VALUES (?, ?, 'c0')", userA, companyA);
+
+        // Deleting the ticket (and with it the job and its now unused company) deletes the color too.
+        long applicationA = Long.parseLong(testData.strings("SELECT id::text FROM applications WHERE job_id = ?", jobA).get(0));
+        assertThat(a.deleteRequest("/api/applications/" + applicationA).statusCode()).isEqualTo(204);
+        assertThat(testData.count("SELECT count(*) FROM companies WHERE id = ?", companyA)).isZero();
+        assertThat(testData.count("SELECT count(*) FROM company_colors WHERE user_id = ?", userA)).isZero();
+    }
+
+    @Test
     void ownerColumnsCannotBeLeftEmpty() {
         assertThatThrownBy(() -> testData.update(
                 "INSERT INTO jobs (title, company_key, title_key) VALUES ('No Owner', '', 'no owner')"))
@@ -119,12 +135,15 @@ class OwnershipConstraintsIntegrationTest extends IntegrationTestBase {
         testData.createJobMatch(jobB, 71);
         a.postJson("/api/settings/integrations/tokens", "{}");
         a.postJson("/api/settings/excluded-companies", "{\"name\":\"Excluded Co\"}");
+        a.putJson("/api/application-statuses/labels", "{\"labels\":{\"CV_SENT\":\"Applied\"}}");
+        testData.update("INSERT INTO company_colors (user_id, company_id, color_key) SELECT user_id, company_id, 'c0' FROM jobs WHERE id = ?",
+                jobA);
         int othersBefore = othersRowCount();
 
         testData.update("DELETE FROM users WHERE id = ?", userA);
 
         for (String table : new String[] {"jobs", "companies", "applications", "job_matches", "cvs", "settings", "integration_tokens",
-                "excluded_companies"}) {
+                "excluded_companies", "user_status_labels", "company_colors"}) {
             assertThat(testData.count("SELECT count(*) FROM " + table + " WHERE user_id = ?", userA)).as(table).isZero();
         }
         assertThat(testData.count("SELECT count(*) FROM application_stages s JOIN applications a ON a.id = s.application_id "

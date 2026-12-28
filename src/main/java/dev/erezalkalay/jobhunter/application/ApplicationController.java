@@ -9,6 +9,7 @@ import dev.erezalkalay.jobhunter.application.dto.ApplicationStatusResponse;
 import dev.erezalkalay.jobhunter.application.dto.MoveRequest;
 import dev.erezalkalay.jobhunter.application.dto.StarRequest;
 import dev.erezalkalay.jobhunter.application.dto.StatusChangeRequest;
+import dev.erezalkalay.jobhunter.application.dto.StatusLabelsRequest;
 import dev.erezalkalay.jobhunter.application.dto.UpcomingStageResponse;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -29,41 +31,44 @@ import org.springframework.web.bind.annotation.RestController;
 public class ApplicationController {
 
     private final ApplicationService applicationService;
+    private final StatusLabelService statusLabelService;
 
-    public ApplicationController(ApplicationService applicationService) {
+    public ApplicationController(ApplicationService applicationService, StatusLabelService statusLabelService) {
         this.applicationService = applicationService;
+        this.statusLabelService = statusLabelService;
     }
 
     @GetMapping("/applications")
     public List<ApplicationResponse> listApplications(@RequestParam(required = false) String status) {
+        StatusLabels labels = statusLabelService.forCurrentUser();
         return applicationService.listApplicationsForCurrentUser(status).stream()
-                .map(ApplicationResponse::from)
+                .map(application -> ApplicationResponse.from(application, labels))
                 .toList();
     }
 
     @GetMapping("/applications/{id}")
     public ApplicationResponse getApplication(@PathVariable Long id) {
-        return ApplicationResponse.from(applicationService.getApplication(id));
+        return toResponse(applicationService.getApplication(id));
     }
 
     @PatchMapping("/applications/{id}/status")
     public ApplicationResponse changeStatus(@PathVariable Long id, @Valid @RequestBody StatusChangeRequest request) {
-        return ApplicationResponse.from(applicationService.changeStatus(id, request.statusCode(), request.notes()));
+        return toResponse(applicationService.changeStatus(id, request.statusCode(), request.notes()));
     }
 
     @PatchMapping("/applications/{id}/move")
     public ApplicationResponse move(@PathVariable Long id, @Valid @RequestBody MoveRequest request) {
-        return ApplicationResponse.from(applicationService.moveApplication(id, request));
+        return toResponse(applicationService.moveApplication(id, request));
     }
 
     @PatchMapping("/applications/{id}/starred")
     public ApplicationResponse updateStarred(@PathVariable Long id, @Valid @RequestBody StarRequest request) {
-        return ApplicationResponse.from(applicationService.updateStarred(id, request.starred()));
+        return toResponse(applicationService.updateStarred(id, request.starred()));
     }
 
     @PatchMapping("/applications/{id}/notes")
     public ApplicationResponse updateNotes(@PathVariable Long id, @Valid @RequestBody ApplicationNotesRequest request) {
-        return ApplicationResponse.from(applicationService.updateNotes(id, request.notes()));
+        return toResponse(applicationService.updateNotes(id, request.notes()));
     }
 
     @DeleteMapping("/applications/{id}")
@@ -74,8 +79,10 @@ public class ApplicationController {
 
     @GetMapping("/applications/{id}/status-history")
     public List<ApplicationStatusHistoryResponse> getStatusHistory(@PathVariable Long id) {
-        return applicationService.getStatusHistory(id).stream()
-                .map(ApplicationStatusHistoryResponse::from)
+        List<ApplicationStatusHistory> history = applicationService.getStatusHistory(id);
+        StatusLabels labels = statusLabelService.forCurrentUser();
+        return history.stream()
+                .map(entry -> ApplicationStatusHistoryResponse.from(entry, labels))
                 .toList();
     }
 
@@ -109,10 +116,20 @@ public class ApplicationController {
         applicationService.deleteStage(id, stageId);
     }
 
+    /** Every status (Board column) in order, with the current user's column name and the default one. */
     @GetMapping("/application-statuses")
     public List<ApplicationStatusResponse> listStatuses() {
-        return applicationService.listStatuses().stream()
-                .map(ApplicationStatusResponse::from)
-                .toList();
+        return statusLabelService.listForCurrentUser();
+    }
+
+    /** Replaces all of the current user's custom column names; returns the same list as the GET. */
+    @PutMapping("/application-statuses/labels")
+    public List<ApplicationStatusResponse> replaceStatusLabels(@Valid @RequestBody StatusLabelsRequest request) {
+        return statusLabelService.replaceForCurrentUser(request.labels());
+    }
+
+    // Rendered with the current user's column names.
+    private ApplicationResponse toResponse(Application application) {
+        return ApplicationResponse.from(application, statusLabelService.forCurrentUser());
     }
 }
