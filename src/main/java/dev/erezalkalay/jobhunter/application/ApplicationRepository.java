@@ -22,6 +22,11 @@ public interface ApplicationRepository extends Repository<Application, Long> {
 
     Optional<Application> findByIdAndUserId(Long id, Long userId);
 
+    // Row lock on the owner's ticket for the rest of the transaction, so concurrent stage additions are serialized.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Application a where a.id = :id and a.user.id = :userId")
+    Optional<Application> lockByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
+
     boolean existsByUserId(Long userId);
 
     List<Application> findAllByUserIdOrderByBoardPositionAscIdDesc(Long userId);

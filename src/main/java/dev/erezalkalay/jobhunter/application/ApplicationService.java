@@ -1,5 +1,6 @@
 package dev.erezalkalay.jobhunter.application;
 
+import dev.erezalkalay.jobhunter.application.dto.ApplicationStageCount;
 import dev.erezalkalay.jobhunter.application.dto.ApplicationStageRequest;
 import dev.erezalkalay.jobhunter.application.dto.MoveRequest;
 import dev.erezalkalay.jobhunter.application.dto.UpcomingStageResponse;
@@ -13,8 +14,13 @@ import dev.erezalkalay.jobhunter.job.JobService;
 import dev.erezalkalay.jobhunter.jobmatch.JobMatchRepository;
 import dev.erezalkalay.jobhunter.user.User;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -264,7 +270,14 @@ public class ApplicationService {
         return applicationStageRepository.findAllByApplicationIdOrderedForDisplay(applicationId);
     }
 
-    /** Every future scheduled stage of the current user's applications, nearest first. */
+    /** Number of stages per application id of the current user; applications without stages are absent. */
+    public Map<Long, Long> getStageCounts() {
+        User user = currentUserProvider.getCurrentUser();
+        return applicationStageRepository.countByApplicationForUser(user.getId()).stream()
+                .collect(Collectors.toMap(ApplicationStageCount::applicationId, ApplicationStageCount::stageCount));
+    }
+
+    /** Every scheduled stage of the current user's applications that is not over yet, earliest start first. */
     public List<UpcomingStageResponse> getUpcomingStages() {
         User user = currentUserProvider.getCurrentUser();
         return applicationStageRepository.findUpcomingForUser(user.getId(), Instant.now());
@@ -273,11 +286,82 @@ public class ApplicationService {
     @Transactional
     public ApplicationStage addStage(Long applicationId, ApplicationStageRequest request) {
         Application application = getApplication(applicationId);
-        Instant end = request.scheduledEndAt() == null ? null : request.scheduledEndAt().orElse(null);
+        Instant end = endOf(request);
         validateStageTimes(request.scheduledAt(), end, false);
         ApplicationStage stage = new ApplicationStage(application, request.name());
         applyStageFields(stage, request, end);
         return applicationStageRepository.save(stage);
+    }
+
+    /** A requested stage that was not added because {@code existing} is already on the ticket. */
+    public record SkippedStage(ApplicationStageRequest requested, ApplicationStage existing) {
+    }
+
+    /** The outcome of {@link #addStagesSkippingDuplicates}, each list in request order. */
+    public record StagesAdded(List<ApplicationStage> added, List<SkippedStage> skipped) {
+    }
+
+    /**
+     * Adds each requested stage the ticket does not have yet, exactly like
+     * {@link #addStage}. Existing stages are only read, and nothing else of the
+     * ticket is touched. Every stage's times are checked before anything is
+     * written, so one invalid stage adds none.
+     *
+     * <p>A stage is a duplicate of an existing one (or of an earlier one in the
+     * same request) when the names are equal ignoring case and whitespace and
+     * they start in the same minute, or at least one of them has no start: a
+     * second "Technical Interview" without a date is a repeat, not a new round.
+     * The same name at another time is a separate stage. The ticket row is
+     * locked, so a repeated concurrent request cannot add a stage twice.
+     */
+    @Transactional
+    public StagesAdded addStagesSkippingDuplicates(Long applicationId, List<ApplicationStageRequest> requests) {
+        User user = currentUserProvider.getCurrentUser();
+        applicationRepository.lockByIdAndUserId(applicationId, user.getId())
+                .orElseThrow(() -> ResourceNotFoundException.of("Application", applicationId));
+
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (int i = 0; i < requests.size(); i++) {
+            String prefix = "stages[" + i + "].";
+            try {
+                validateStageTimes(requests.get(i).scheduledAt(), endOf(requests.get(i)), false);
+            } catch (FieldValidationException ex) {
+                ex.getErrors().forEach((field, message) -> errors.put(prefix + field, message));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
+        }
+
+        List<ApplicationStage> onTicket = new ArrayList<>(
+                applicationStageRepository.findAllByApplicationIdOrderedForDisplay(applicationId));
+        List<ApplicationStage> added = new ArrayList<>();
+        List<SkippedStage> skipped = new ArrayList<>();
+        for (ApplicationStageRequest request : requests) {
+            Optional<ApplicationStage> existing = onTicket.stream().filter(stage -> isSameStage(stage, request)).findFirst();
+            if (existing.isPresent()) {
+                skipped.add(new SkippedStage(request, existing.get()));
+            } else {
+                ApplicationStage stage = addStage(applicationId, request);
+                onTicket.add(stage);
+                added.add(stage);
+            }
+        }
+        return new StagesAdded(added, skipped);
+    }
+
+    private static boolean isSameStage(ApplicationStage stage, ApplicationStageRequest request) {
+        if (!JobService.normalizeKeyPart(stage.getName()).equals(JobService.normalizeKeyPart(request.name()))) {
+            return false;
+        }
+        // Minute precision, which is what the application's stage form edits.
+        return stage.getScheduledAt() == null || request.scheduledAt() == null
+                || stage.getScheduledAt().truncatedTo(ChronoUnit.MINUTES).equals(request.scheduledAt().truncatedTo(ChronoUnit.MINUTES));
+    }
+
+    // The requested end of a new stage: omitted and null both mean "no end".
+    private static Instant endOf(ApplicationStageRequest request) {
+        return request.scheduledEndAt() == null ? null : request.scheduledEndAt().orElse(null);
     }
 
     @Transactional
