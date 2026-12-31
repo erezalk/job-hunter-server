@@ -297,15 +297,15 @@ class CalendarIntegrationTest extends IntegrationTestBase {
 
         assertThat(JsonPath.<Boolean>read(body, "$.companyColors")).isTrue();
         assertThat(colorsByCompany(body)).containsExactlyInAnyOrderEntriesOf(
-                Map.of("alpha", "c1", "Bravo", "c2", "Charlie", "c0", "Catonetworks", "c-cato"));
+                Map.of("alpha", "c2", "Bravo", "c4", "Charlie", "c0", "Catonetworks", "c-cato"));
         // Only companies shown get a color.
-        assertThat(colorRows()).containsExactlyInAnyOrder("alpha=c1", "Bravo=c2", "Catonetworks=c-cato", "Charlie=c0");
+        assertThat(colorRows()).containsExactlyInAnyOrder("alpha=c2", "Bravo=c4", "Catonetworks=c-cato", "Charlie=c0");
 
         // A later refresh keeps every stored color; a company new to the calendar takes the next free key.
         int delta = addInterview("Delta", "Engineer");
         addStage(delta, "Interview", at(monday, 11, 0), null, null, null, null);
         assertThat(colorsByCompany(calendar("?timezone=Asia/Jerusalem"))).containsExactlyInAnyOrderEntriesOf(
-                Map.of("alpha", "c1", "Bravo", "c2", "Charlie", "c0", "Catonetworks", "c-cato", "Delta", "c4"));
+                Map.of("alpha", "c2", "Bravo", "c4", "Charlie", "c0", "Catonetworks", "c-cato", "Delta", "c5"));
     }
 
     @Test
@@ -323,10 +323,10 @@ class CalendarIntegrationTest extends IntegrationTestBase {
         // c6: archived-only and off screen, so the only reusable key. Every other key: active companies (no stages at all).
         addStage(holders.get(0), "Shown", at(monday, 9, 0), null, null, null, null);
         setStatus(holders.get(0), "ARCHIVED");
+        setStatus(holders.get(3), "ARCHIVED");
+        addJobAt(holders.get(3), "Second Role");
+        addStage(holders.get(4), "Long ago", Instant.now().minus(60, ChronoUnit.DAYS), null, null, null, null);
         setStatus(holders.get(4), "ARCHIVED");
-        addJobAt(holders.get(4), "Second Role");
-        addStage(holders.get(5), "Long ago", Instant.now().minus(60, ChronoUnit.DAYS), null, null, null, null);
-        setStatus(holders.get(5), "ARCHIVED");
         int newcomer = addInterview("New Co", "Engineer");
         addStage(newcomer, "Interview", at(monday, 10, 0), null, null, null, null);
         int latecomer = addInterview("Newer Co", "Engineer");
@@ -374,7 +374,7 @@ class CalendarIntegrationTest extends IntegrationTestBase {
 
         assertThat(one.get().statusCode()).isEqualTo(200);
         assertThat(two.get().statusCode()).isEqualTo(200);
-        assertThat(colorRows()).containsExactlyInAnyOrder("Para A=c0", "Para B=c1", "Para C=c2");
+        assertThat(colorRows()).containsExactlyInAnyOrder("Para A=c0", "Para B=c2", "Para C=c4");
         assertThat(colorsByCompany(one.get().body())).isEqualTo(colorsByCompany(two.get().body()));
     }
 
@@ -406,7 +406,7 @@ class CalendarIntegrationTest extends IntegrationTestBase {
         assertThat(JsonPath.<List<String>>read(myBody, "$.waiting")).isEmpty();
         // Each user's palette starts from c0, whatever the other holds.
         assertThat(colorsByCompany(myBody)).containsExactlyEntriesOf(Map.of("Shared Name Co", "c0"));
-        assertThat(colorsByCompany(theirBody)).containsExactlyInAnyOrderEntriesOf(Map.of("Shared Name Co", "c0", "Their Co", "c1"));
+        assertThat(colorsByCompany(theirBody)).containsExactlyInAnyOrderEntriesOf(Map.of("Shared Name Co", "c0", "Their Co", "c2"));
         assertThat(events(theirBody)).extracting(e -> e.get("stage")).doesNotContain("My interview");
     }
 

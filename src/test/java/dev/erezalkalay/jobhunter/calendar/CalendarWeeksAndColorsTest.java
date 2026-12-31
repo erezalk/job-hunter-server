@@ -33,15 +33,15 @@ class CalendarWeeksAndColorsTest {
     }
 
     @Test
-    void thePaletteSkipsTheRetiredC3() {
-        assertThat(CalendarService.PALETTE).hasSize(23).startsWith("c0", "c1", "c2", "c4").endsWith("c21", "c22", "c23").doesNotContain("c3");
+    void thePaletteSkipsTheRetiredC1AndC3() {
+        assertThat(CalendarService.PALETTE).hasSize(22).startsWith("c0", "c2", "c4").endsWith("c21", "c22", "c23").doesNotContain("c1", "c3");
     }
 
     @Test
     void theFirstKeyNobodyHoldsComesFirstWhateverOtherKeysAreHeld() {
         Map<Long, String> colors = Map.of(1L, "c0", 2L, "c-cato", 3L, "c3", 4L, "c2");
 
-        assertThat(CalendarService.pickColor(colors, Set.of(1L, 2L, 3L, 4L), Map.of(), Set.of())).isEqualTo("c1");
+        assertThat(CalendarService.pickColor(colors, Set.of(1L, 2L, 3L, 4L), Map.of(), Set.of())).isEqualTo("c4");
     }
 
     @Test
@@ -54,18 +54,18 @@ class CalendarWeeksAndColorsTest {
         for (String key : CalendarService.PALETTE) {
             colors.put(id++, key);
         }
-        // c0 (id 1): inactive, this week. c1 (id 2): inactive, next week. c2 (id 3): inactive, last week only,
-        // but also held by an active company. c4 (id 4): inactive, last week only. Everything else: active.
-        colors.put(100L, "c2");
+        // c0 (id 1): inactive, this week. c2 (id 2): inactive, next week. c4 (id 3): inactive, last week only,
+        // but also held by an active company. c5 (id 4): inactive, last week only. Everything else: active.
+        colors.put(100L, "c4");
         Set<Long> active = new HashSet<>(colors.keySet());
         active.removeAll(Set.of(1L, 2L, 3L, 4L));
         Map<Long, Set<LocalDate>> weeksOf = Map.of(1L, Set.of(thisWeek), 2L, Set.of(nextWeek), 3L, Set.of(lastWeek),
                 4L, Set.of(lastWeek));
         Set<LocalDate> window = Set.of(thisWeek, nextWeek);
 
-        assertThat(CalendarService.pickColor(colors, active, weeksOf, window)).isEqualTo("c4");
+        assertThat(CalendarService.pickColor(colors, active, weeksOf, window)).isEqualTo("c5");
 
-        // A newcomer that also shows last week can't take c4.
+        // A newcomer that also shows last week can't take c5.
         assertThat(CalendarService.pickColor(colors, active, weeksOf, Set.of(lastWeek, thisWeek, nextWeek))).isNull();
 
         active.add(4L);
