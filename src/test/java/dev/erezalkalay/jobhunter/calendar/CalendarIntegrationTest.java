@@ -164,7 +164,7 @@ class CalendarIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void onlyInterviewProcessAndArchivedTicketsAreShown() throws Exception {
+    void onlyInterviewProcessOfferAndArchivedTicketsAreShown() throws Exception {
         LocalDate monday = thisSunday().plusDays(1);
         int hour = 8;
         for (String status : List.of("NEW", "CV_SENT", "INTERVIEW_PROCESS", "OFFER", "REJECTED", "ARCHIVED", "LOW_MATCH")) {
@@ -176,7 +176,7 @@ class CalendarIntegrationTest extends IntegrationTestBase {
         List<Map<String, Object>> events = events(calendar("?timezone=Asia/Jerusalem"));
 
         assertThat(events).extracting(e -> e.get("company") + " " + e.get("archived"))
-                .containsExactly("INTERVIEW_PROCESS Co false", "ARCHIVED Co true");
+                .containsExactly("INTERVIEW_PROCESS Co false", "OFFER Co false", "ARCHIVED Co true");
     }
 
     @Test

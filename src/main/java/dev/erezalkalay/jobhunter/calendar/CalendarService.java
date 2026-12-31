@@ -31,15 +31,15 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 /**
- * The current user's interview calendar: the stages of their tickets in
- * Interview Process or Archived, Sunday to Saturday weeks in one timezone:
+ * The current user's interview calendar:
+ * Sunday to Saturday weeks in one timezone:
  * this week always, next week and each of the last four weeks only when they
  * have an appointment, plus the status lines shown under This week. Every query is scoped to the current user.
  *
  * <p>With company colors on, each company keeps the color it got the first
  * time it showed on the calendar. A company first shown takes the first
  * palette key nobody holds; when none is left, a key held only by companies
- * with no ticket in Interview Process (Archived ones) and no appointment in
+ * with no ticket in Interview Process and no appointment in
  * This week, Next week or any week the new company shows in, so two companies
  * never share a color in a week, nor across This week and Next week. An
  * active company's key is never reused.
@@ -57,6 +57,7 @@ public class CalendarService {
             "c12", "c13", "c14", "c15", "c16", "c17", "c18", "c19", "c20", "c21", "c22", "c23");
 
     private static final String INTERVIEW_PROCESS = "INTERVIEW_PROCESS";
+    private static final String OFFER = "OFFER";
     private static final String ARCHIVED = "ARCHIVED";
     private static final int PAST_WEEKS = 4;
     /** Past meetings from which a company with an upcoming one counts as advanced. */
@@ -97,7 +98,7 @@ public class CalendarService {
         LocalDate firstShown = thisWeek.minusWeeks(PAST_WEEKS);
         LocalDate lastShown = thisWeek.plusWeeks(2).minusDays(1);
 
-        List<CalendarStageRow> stages = calendarRepository.findStagesForUser(userId, List.of(INTERVIEW_PROCESS, ARCHIVED));
+        List<CalendarStageRow> stages = calendarRepository.findStagesForUser(userId, List.of(INTERVIEW_PROCESS, OFFER, ARCHIVED));
         List<CalendarApplicationRow> interviewing = calendarRepository.findApplicationsForUser(userId, INTERVIEW_PROCESS);
 
         List<CalendarStageRow> shown = stages.stream()
